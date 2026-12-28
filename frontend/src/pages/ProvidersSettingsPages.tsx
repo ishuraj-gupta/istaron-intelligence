@@ -155,7 +155,7 @@ export const ProvidersPage: React.FC = () => {
 };
 
 export const SettingsPage: React.FC = () => {
-  const { user, refreshUser, logout } = useAuth();
+  const { user, refreshUser, clearSession } = useAuth();
   const [fullName, setFullName] = useState(user?.full_name || '');
   const [org, setOrg] = useState(user?.organization || '');
   const [retention, setRetention] = useState(user?.retention_days || 90);
@@ -190,7 +190,7 @@ export const SettingsPage: React.FC = () => {
     if (!window.confirm('Permanently delete your account and all investigations?')) return;
     try {
       await apiRequest('/auth/me', { method: 'DELETE' });
-      await logout();
+      clearSession();
     } catch (err: any) {
       setError(err.message);
     }

@@ -48,8 +48,8 @@ export const CeirCasePage: React.FC = () => {
     try {
       const created = await apiRequest<any>('/ceir/cases', { method: 'POST', body: JSON.stringify(form) });
       setForm({ fir_reference: '', police_station: '', imei_1: '', imei_2: '', device_brand: '', device_model: '', ceir_request_id: '', incident_date: '' });
+      setCases((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
       setSelected(created);
-      loadCases();
     } catch (e: any) {
       setError(e.message);
     }
@@ -138,7 +138,18 @@ export const CeirCasePage: React.FC = () => {
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {(guidance?.official_portals || []).map((p: any) => (
+            {(guidance?.official_portals || [
+              {
+                name: 'CEIR — Central Equipment Identity Register (DoT, Govt. of India)',
+                url: 'https://www.ceir.gov.in/',
+                purpose: 'Official portal to block/unblock lost or stolen mobile devices across Indian telecom networks.',
+              },
+              {
+                name: 'Sanchar Saathi — Department of Telecommunications Citizen Portal',
+                url: 'https://www.sancharsaathi.gov.in/',
+                purpose: 'Check IMEI genuineness (KYM), report lost/stolen phones, and check mobile connections in your name.',
+              },
+            ]).map((p: any) => (
               <a
                 key={p.url}
                 href={p.url}

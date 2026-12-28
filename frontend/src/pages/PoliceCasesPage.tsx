@@ -38,8 +38,8 @@ export const PoliceCasesPage: React.FC = () => {
     try {
       const created = await apiRequest<any>('/cases', { method: 'POST', body: JSON.stringify(form) });
       setForm({ fir_reference: '', investigator_name: '', investigator_badge_id: '', organization: '', purpose: '' });
+      setCases((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
       setSelected(created);
-      load();
     } catch (e: any) {
       setError(e.message);
     }

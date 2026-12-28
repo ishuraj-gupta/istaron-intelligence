@@ -155,7 +155,7 @@ export const InvestigationResultsView: React.FC<{
             </p>
           </div>
           <div className="flex items-center gap-3">
-            {detail && <StatusBadge status={detail.confidence_label} />}
+            {detail && <StatusBadge status={isRunning ? 'RUNNING' : detail.confidence_label} />}
             {detail?.reports?.[0] && (
               <a
                 href={getReportDownloadUrl(detail.reports[0].id)}

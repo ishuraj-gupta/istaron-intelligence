@@ -59,6 +59,7 @@ export const CorrelationPage: React.FC = () => {
         {detail ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <RelationshipGraph
+              key={detail.id}
               rootLabel={detail.normalized_identifier || detail.identifier}
               correlations={detail.correlations || []}
             />

@@ -64,10 +64,16 @@ async def test_phone_imei_upi_modules_zero_fabrication():
     assert bad_phone.primary_record["is_valid"] is False
 
     # National 10-digit Indian phone number without +91 parses cleanly
-    in_phone = await run_phone_intelligence("9876543210")
+    in_phone = await run_phone_intelligence("8340358177")
     assert in_phone.status == "completed"
-    assert in_phone.primary_record["e164_format"] == "+919876543210"
+    assert in_phone.primary_record["e164_format"] == "+918340358177"
     assert in_phone.primary_record["country_code"] == "IN"
+    assert in_phone.primary_record["network_type"] == "MOBILE / FIXED_LINE"
+    assert len(in_phone.primary_record["portability_status"]) <= 255
+
+    # Verify UPI merchant_verification fits PostgreSQL column length
+    upi_len_out = await run_upi_intelligence("merchant@okicici")
+    assert len(upi_len_out.primary_record["merchant_verification"]) <= 255
 
     # Strict vehicle plate validation rejects plain usernames and pure digits
     bad_veh1 = await run_vehicle_intelligence("ishuraj")

@@ -17,6 +17,7 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   setSession: (token: string, user: User, csrfToken?: string) => void;
+  clearSession: () => void;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -56,19 +57,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(u);
   };
 
+  const clearSession = () => {
+    setStoredToken(null);
+    setStoredCsrfToken(null);
+    setUser(null);
+  };
+
   const logout = async () => {
     try {
       await apiRequest('/auth/logout', { method: 'POST' });
     } catch {
       // ignore
     }
-    setStoredToken(null);
-    setStoredCsrfToken(null);
-    setUser(null);
+    clearSession();
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, setSession, refreshUser, logout }}>
+    <AuthContext.Provider value={{ user, loading, setSession, clearSession, refreshUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

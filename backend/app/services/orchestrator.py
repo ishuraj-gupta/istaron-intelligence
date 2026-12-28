@@ -282,8 +282,8 @@ async def execute_investigation(
                         region_description=rec.get("region_description"),
                         carrier_name=rec.get("carrier_name"),
                         network_type=rec.get("network_type"),
-                        portability_status=rec.get("portability_status"),
-                        caller_id_name=rec.get("caller_id_name"),
+                        portability_status=(rec.get("portability_status") or "")[:250] or None,
+                        caller_id_name=(rec.get("caller_id_name") or "")[:145] or None,
                         caller_id_labels=rec.get("caller_id_labels", []),
                         provider_name=rec.get("provider_name", "libphonenumber"),
                         limitations=rec.get("limitations"),
@@ -449,7 +449,7 @@ async def execute_investigation(
                         bank_name=rec.get("bank_name"),
                         ifsc_code=rec.get("ifsc_code"),
                         ifsc_metadata=rec.get("ifsc_metadata", {}),
-                        merchant_verification=rec.get("merchant_verification", "UNAVAILABLE"),
+                        merchant_verification=(rec.get("merchant_verification") or "UNAVAILABLE")[:250],
                         provider_name=rec.get("provider_name", "UPI Registry"),
                     )
                 )
@@ -538,10 +538,14 @@ async def execute_investigation(
         inv.completed_at = datetime.now(timezone.utc)
         db.commit()
     except Exception as exc:
-        inv = db.query(Investigation).filter(Investigation.id == investigation_id).first()
-        if inv:
-            inv.status = "failed"
-            inv.stage_label = f"Failed: {str(exc)[:80]}"
-            db.commit()
+        db.rollback()
+        try:
+            inv = db.query(Investigation).filter(Investigation.id == investigation_id).first()
+            if inv:
+                inv.status = "failed"
+                inv.stage_label = f"Failed: {str(exc)[:80]}"
+                db.commit()
+        except Exception:
+            db.rollback()
     finally:
         db.close()

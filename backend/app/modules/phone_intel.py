@@ -144,7 +144,11 @@ async def run_phone_intelligence(
         "timezones": tzs,
         "region_description": geo_desc,
         "carrier_name": carrier_desc,
-        "network_type": num_type if num_type in ("MOBILE", "VOIP", "FIXED_LINE") else None,
+        "network_type": (
+            "MOBILE / FIXED_LINE"
+            if num_type == "FIXED_LINE_OR_MOBILE"
+            else (num_type if num_type in ("MOBILE", "VOIP", "FIXED_LINE") else None)
+        ),
         "portability_status": "UNAVAILABLE (requires authorized HLR/MNP carrier lookup)",
         "caller_id_name": None,
         "caller_id_labels": [],

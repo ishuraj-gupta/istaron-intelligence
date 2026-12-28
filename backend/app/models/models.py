@@ -119,7 +119,7 @@ class PhoneRecord(Base):
     region_description: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     carrier_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     network_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    portability_status: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    portability_status: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     caller_id_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     caller_id_labels: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
     provider_name: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -315,7 +315,7 @@ class UPIRecord(Base):
     bank_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
     ifsc_code: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     ifsc_metadata: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
-    merchant_verification: Mapped[str] = mapped_column(String(50), default="UNAVAILABLE", nullable=False)
+    merchant_verification: Mapped[str] = mapped_column(String(255), default="UNAVAILABLE", nullable=False)
     provider_name: Mapped[str] = mapped_column(String(100), nullable=False)
     retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
