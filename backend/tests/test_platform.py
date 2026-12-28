@@ -16,8 +16,8 @@ from app.models import CorrelationResult, Investigation, ProviderResult, User
 from app.modules.imei_intel import luhn_validate, run_imei_intelligence
 from app.modules.phone_intel import run_phone_intelligence
 from app.modules.upi_intel import run_upi_intelligence
-from app.modules.vehicle_intel import validate_vin_checksum
-from app.services.orchestrator import _detect_duplicates_and_conflicts
+from app.modules.vehicle_intel import run_vehicle_intelligence, validate_vin_checksum
+from app.services.orchestrator import _detect_duplicates_and_conflicts, classify_identifier
 from app.services.pdf_generator import generate_seven_page_pdf
 
 client = TestClient(app)
@@ -62,6 +62,21 @@ async def test_phone_imei_upi_modules_zero_fabrication():
     bad_phone = await run_phone_intelligence("not-a-phone", "US")
     assert bad_phone.status == "failed"
     assert bad_phone.primary_record["is_valid"] is False
+
+    # National 10-digit Indian phone number without +91 parses cleanly
+    in_phone = await run_phone_intelligence("9876543210")
+    assert in_phone.status == "completed"
+    assert in_phone.primary_record["e164_format"] == "+919876543210"
+    assert in_phone.primary_record["country_code"] == "IN"
+
+    # Strict vehicle plate validation rejects plain usernames and pure digits
+    bad_veh1 = await run_vehicle_intelligence("ishuraj")
+    assert bad_veh1.status == "failed"
+    bad_veh2 = await run_vehicle_intelligence("9876543210")
+    assert bad_veh2.status == "failed"
+    good_veh = await run_vehicle_intelligence("MH12AB1234")
+    assert good_veh.status == "completed"
+    assert good_veh.primary_record["format_valid"] is True
 
     imei_out = await run_imei_intelligence("353915101234567")
     assert imei_out.status == "completed"
@@ -237,3 +252,102 @@ def test_pdf_five_scenarios_with_xml_escaping_and_long_urls():
             assert 838 <= float(box.height) <= 846
     finally:
         db.close()
+
+
+def test_smart_identifier_classification():
+    assert classify_identifier("alice@example.com") == ["email", "domain"]
+    assert classify_identifier("user@okicici") == ["upi"]
+    assert classify_identifier("8.8.8.8") == ["ip"]
+    assert classify_identifier("SBIN0000001") == ["upi"]
+    assert classify_identifier("353915101234567") == ["imei"]
+    assert classify_identifier("9876543210") == ["phone"]
+    assert classify_identifier("+919876543210") == ["phone"]
+    assert classify_identifier("example.com") == ["domain"]
+    assert classify_identifier("MH12AB1234") == ["vehicle"]
+    assert classify_identifier("1HGCM82633A004352") == ["vehicle"]
+    assert classify_identifier("torvalds") == ["social"]
+
+
+def test_api_health_monitor_ceir_and_police_case_workflows():
+    # Login as User A and User B
+    la = client.post("/api/auth/login", json={"email": "analyst_a@example.com", "password": "StrongPassword!123"})
+    lb = client.post("/api/auth/login", json={"email": "analyst_b@example.com", "password": "StrongPassword!456"})
+    ha = {"Authorization": f"Bearer {la.json()['access_token']}"}
+    hb = {"Authorization": f"Bearer {lb.json()['access_token']}"}
+
+    # Health monitor summary & telemetry fields
+    health = client.get("/api/providers/health", headers=ha)
+    assert health.status_code == 200
+    assert "summary" in health.json()
+    t_res = client.post("/api/providers/libphonenumber/test", headers=ha)
+    assert t_res.status_code == 200
+    assert t_res.json()["status"] == "CONNECTED"
+    assert "response_time_ms" in t_res.json()
+
+    # Official CEIR guidance & case workflow
+    guid = client.get("/api/ceir/guidance")
+    assert guid.status_code == 200
+    assert guid.json()["api_integration_status"]["public_api_available"] is False
+
+    ceir_c = client.post(
+        "/api/ceir/cases",
+        headers=ha,
+        json={"imei_1": "353915101234567", "fir_reference": "FIR-2026-001", "device_brand": "Apple", "device_model": "iPhone 13 Pro"},
+    )
+    assert ceir_c.status_code == 201
+    ceir_id = ceir_c.json()["id"]
+    assert ceir_c.json()["imei_1_luhn_valid"] is True
+
+    upd = client.post(
+        f"/api/ceir/cases/{ceir_id}/updates",
+        headers=ha,
+        json={"source": "Cyber Cell Desk", "status": "BLOCK_REQUESTED", "note": "Submitted via official CEIR portal."},
+    )
+    assert upd.status_code == 200
+    assert len(upd.json()["traceability_updates"]) == 1
+
+    ceir_ev = client.post(
+        f"/api/ceir/cases/{ceir_id}/evidence",
+        headers=ha,
+        data={"title": "Invoice Copy", "source": "Owner", "note": "Synthetic invoice"},
+        files={"file": ("invoice.txt", b"invoice-content-123", "text/plain")},
+    )
+    assert ceir_ev.status_code == 200
+    assert len(ceir_ev.json()["evidence_items"][0]["sha256"]) == 64
+
+    ceir_pdf = client.get(f"/api/ceir/cases/{ceir_id}/pdf", headers=ha)
+    assert ceir_pdf.status_code == 200
+    assert ceir_pdf.content[:4] == b"%PDF"
+    assert client.get(f"/api/ceir/cases/{ceir_id}", headers=hb).status_code == 404
+
+    # Police Case Management workflow
+    pc = client.post(
+        "/api/cases",
+        headers=ha,
+        json={"investigator_name": "Officer Alpha", "fir_reference": "FIR-999", "purpose": "Authorized Evidence Organization"},
+    )
+    assert pc.status_code == 201
+    case_id = pc.json()["id"]
+
+    note = client.post(f"/api/cases/{case_id}/notes", headers=ha, json={"source": "Field Log", "content": "Evidence logged."})
+    assert note.status_code == 200
+    assert len(note.json()["notes"]) == 1
+
+    ev = client.post(
+        f"/api/cases/{case_id}/evidence",
+        headers=ha,
+        data={"title": "CDR Reference", "source_attribution": "Authorized Notice", "evidence_type": "DOCUMENT"},
+        files={"file": ("evidence.txt", b"sha256-check-data", "text/plain")},
+    )
+    assert ev.status_code == 200
+    ev_id = ev.json()["evidence"][0]["id"]
+
+    ver = client.get(f"/api/cases/{case_id}/evidence/{ev_id}/verify", headers=ha)
+    assert ver.status_code == 200
+    assert ver.json()["integrity_status"] == "INTACT"
+
+    case_pdf = client.get(f"/api/cases/{case_id}/pdf", headers=ha)
+    assert case_pdf.status_code == 200
+    assert case_pdf.content[:4] == b"%PDF"
+    assert client.get(f"/api/cases/{case_id}", headers=hb).status_code == 404
+    assert client.delete(f"/api/cases/{case_id}", headers=ha).status_code == 200

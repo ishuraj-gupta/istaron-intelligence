@@ -6,24 +6,12 @@ import socket
 import ssl
 from typing import Any, Dict, List
 
-import dns.resolver
 import httpx
 
 from app.modules.base import ModuleOutput, ProviderCallRecord, Timer
+from app.modules.email_intel import _resolve_with_fallback
 
 DOMAIN_REGEX = re.compile(r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[A-Za-z]{2,63}$")
-
-
-def _resolve_records(domain: str, rtype: str) -> List[str]:
-    resolver = dns.resolver.Resolver()
-    resolver.lifetime = 4.0
-    try:
-        answers = resolver.resolve(domain, rtype)
-        if rtype == "TXT":
-            return [b"".join(r.strings).decode("utf-8", errors="ignore") for r in answers]
-        return [str(r).rstrip(".") for r in answers]
-    except Exception:
-        return []
 
 
 def _inspect_tls(domain: str) -> Dict[str, Any]:
@@ -64,6 +52,7 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
                 status="failed",
                 confidence=0.0,
                 latency_ms=t.elapsed_ms(),
+                error_category="INVALID_INPUT",
                 error_message="Invalid domain format.",
             )
         )
@@ -76,11 +65,11 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
         )
 
     a_rec, aaaa_rec, mx_rec, ns_rec, txt_rec, tls_info = await asyncio.gather(
-        asyncio.to_thread(_resolve_records, domain, "A"),
-        asyncio.to_thread(_resolve_records, domain, "AAAA"),
-        asyncio.to_thread(_resolve_records, domain, "MX"),
-        asyncio.to_thread(_resolve_records, domain, "NS"),
-        asyncio.to_thread(_resolve_records, domain, "TXT"),
+        asyncio.to_thread(_resolve_with_fallback, domain, "A"),
+        asyncio.to_thread(_resolve_with_fallback, domain, "AAAA"),
+        asyncio.to_thread(_resolve_with_fallback, domain, "MX"),
+        asyncio.to_thread(_resolve_with_fallback, domain, "NS"),
+        asyncio.to_thread(_resolve_with_fallback, domain, "TXT"),
         asyncio.to_thread(_inspect_tls, domain),
     )
 
@@ -88,18 +77,20 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
         ProviderCallRecord(
             module_name="domain",
             provider_name="DNS & TLS Inspector",
-            status="completed",
-            confidence=0.95 if (a_rec or ns_rec) else 0.6,
+            status="completed" if (a_rec or ns_rec or mx_rec) else "no_results",
+            confidence=0.95 if (a_rec or ns_rec) else 0.5,
             latency_ms=t.elapsed_ms(),
+            source_url=f"dns://{domain}",
             normalized_data={"a": a_rec, "aaaa": aaaa_rec, "mx": mx_rec, "ns": ns_rec, "tls_supported": tls_info.get("tls_supported")},
         )
     )
 
     rdap_info: Dict[str, Any] = {}
     rt = Timer()
+    rdap_url = f"https://rdap.org/domain/{domain}"
     try:
         async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
-            r = await client.get(f"https://rdap.org/domain/{domain}", headers={"User-Agent": "ISTARON-Intelligence/1.0"})
+            r = await client.get(rdap_url, headers={"User-Agent": "ISTARON-Intelligence/1.0"})
         if r.status_code == 200:
             raw_rdap = r.json()
             events = {ev.get("eventAction"): ev.get("eventDate") for ev in raw_rdap.get("events", []) if isinstance(ev, dict)}
@@ -118,6 +109,8 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
                     status="completed",
                     confidence=0.9,
                     latency_ms=rt.elapsed_ms(),
+                    http_status=200,
+                    source_url=rdap_url,
                     normalized_data=rdap_info,
                 )
             )
@@ -126,12 +119,28 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
                 ProviderCallRecord(
                     module_name="domain",
                     provider_name="RDAP.org Public Registry",
-                    status="no_results",
+                    status="no_results" if r.status_code == 404 else "unavailable",
                     confidence=0.0,
                     latency_ms=rt.elapsed_ms(),
+                    http_status=r.status_code,
+                    source_url=rdap_url,
+                    error_category="RATE_LIMITED" if r.status_code == 429 else "UPSTREAM_ERROR",
                     error_message=f"HTTP {r.status_code}",
                 )
             )
+    except httpx.TimeoutException:
+        provider_calls.append(
+            ProviderCallRecord(
+                module_name="domain",
+                provider_name="RDAP.org Public Registry",
+                status="unavailable",
+                confidence=0.0,
+                latency_ms=rt.elapsed_ms(),
+                source_url=rdap_url,
+                error_category="TIMEOUT",
+                error_message="RDAP lookup timed out.",
+            )
+        )
     except Exception as exc:
         provider_calls.append(
             ProviderCallRecord(
@@ -140,12 +149,15 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
                 status="unavailable",
                 confidence=0.0,
                 latency_ms=rt.elapsed_ms(),
+                source_url=rdap_url,
+                error_category="NETWORK_ERROR",
                 error_message=str(exc)[:180],
             )
         )
 
     ct_refs: List[Dict[str, Any]] = []
     ct_timer = Timer()
+    ct_url = f"https://crt.sh/?q={domain}&output=json"
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             cr = await client.get(
@@ -172,6 +184,8 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
                     status="completed" if ct_refs else "no_results",
                     confidence=0.88 if ct_refs else 0.0,
                     latency_ms=ct_timer.elapsed_ms(),
+                    http_status=200,
+                    source_url=ct_url,
                     normalized_data={"certificate_count": len(ct_refs)},
                 )
             )
@@ -183,6 +197,9 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
                     status="unavailable",
                     confidence=0.0,
                     latency_ms=ct_timer.elapsed_ms(),
+                    http_status=cr.status_code,
+                    source_url=ct_url,
+                    error_category="RATE_LIMITED" if cr.status_code == 429 else "UPSTREAM_ERROR",
                     error_message=f"HTTP {cr.status_code}",
                 )
             )
@@ -194,11 +211,13 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
                 status="unavailable",
                 confidence=0.0,
                 latency_ms=ct_timer.elapsed_ms(),
+                source_url=ct_url,
+                error_category="NETWORK_ERROR",
                 error_message=str(exc)[:180],
             )
         )
 
-    has_spf = any(t.lower().startswith("v=spf1") for t in txt_rec)
+    has_spf = any(t_item.lower().startswith("v=spf1") for t_item in txt_rec)
     security_posture = "TLS_ENABLED" if tls_info.get("tls_supported") else "NO_TLS_ON_443"
     if has_spf:
         security_posture += " + SPF_PRESENT"
@@ -211,15 +230,16 @@ async def run_domain_intelligence(identifier: str) -> ModuleOutput:
             "matched_fields": ["dns_records", "tls_certificate" if tls_info.get("tls_supported") else "domain_syntax"],
             "sources": ["DNS & TLS Inspector"] + (["RDAP.org Public Registry"] if rdap_info else []),
             "sources_independent": bool(rdap_info),
-            "rationale": "Live DNS resolution and public RDAP/TLS verification.",
+            "rationale": "Live DNS resolution (with public resolver fallback) and public RDAP/TLS verification.",
             "uncertainties": "WHOIS privacy redaction may obscure registrant contact details.",
             "confidence_score": 0.94 if (a_rec or rdap_info) else 0.6,
         }
     )
 
+    overall_status = "completed" if (a_rec or ns_rec or mx_rec or rdap_info or ct_refs) else "no_results"
     return ModuleOutput(
         module_name="domain",
-        status="completed",
+        status=overall_status,
         primary_record={
             "domain": domain,
             "is_valid": True,

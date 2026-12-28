@@ -410,6 +410,83 @@ class ProviderConfiguration(Base):
     last_success_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_failure_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_http_status: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_error_category: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    last_response_time_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    last_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="provider_configs")
+
+
+class CEIRCase(Base):
+    __tablename__ = "ceir_cases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    fir_reference: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    police_station: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    imei_1: Mapped[str] = mapped_column(String(15), nullable=False, index=True)
+    imei_2: Mapped[Optional[str]] = mapped_column(String(15), nullable=True)
+    device_brand: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    device_model: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    ceir_request_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    status: Mapped[str] = mapped_column(String(40), default="DRAFT", nullable=False)
+    incident_date: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    official_portal_url: Mapped[str] = mapped_column(String(255), default="https://www.ceir.gov.in/", nullable=False)
+    traceability_updates: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    evidence_items: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class PoliceCase(Base):
+    __tablename__ = "police_cases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_reference: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    fir_reference: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    investigator_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    investigator_badge_id: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
+    organization: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    purpose: Mapped[str] = mapped_column(String(300), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="OPEN", nullable=False)
+    linked_investigation_ids: Mapped[List[str]] = mapped_column(JSON, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    notes: Mapped[List["CaseNote"]] = relationship(back_populates="case", cascade="all, delete-orphan")
+    evidence: Mapped[List["CaseEvidence"]] = relationship(back_populates="case", cascade="all, delete-orphan")
+
+
+class CaseNote(Base):
+    __tablename__ = "case_notes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    case_id: Mapped[str] = mapped_column(ForeignKey("police_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    source: Mapped[str] = mapped_column(String(150), default="Investigator Note", nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    case: Mapped["PoliceCase"] = relationship(back_populates="notes")
+
+
+class CaseEvidence(Base):
+    __tablename__ = "case_evidence"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    case_id: Mapped[str] = mapped_column(ForeignKey("police_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    file_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    file_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    sha256_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_attribution: Mapped[str] = mapped_column(String(255), nullable=False)
+    evidence_type: Mapped[str] = mapped_column(String(64), default="DOCUMENT", nullable=False)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    case: Mapped["PoliceCase"] = relationship(back_populates="evidence")

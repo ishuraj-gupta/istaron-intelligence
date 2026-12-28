@@ -190,15 +190,21 @@ export const ModuleInvestigationPage: React.FC<{
 
               {meta.showCountry && (
                 <div>
-                  <label className="block text-xs text-[#A8B7CA] mb-1">Country ISO (Optional)</label>
-                  <input
-                    type="text"
-                    maxLength={4}
+                  <label className="block text-xs text-[#A8B7CA] mb-1">Country Region</label>
+                  <select
                     value={country}
-                    onChange={(e) => setCountry(e.target.value.toUpperCase())}
-                    placeholder="US, IN, GB"
+                    onChange={(e) => setCountry(e.target.value)}
                     className="w-full rounded-lg border border-[#1E3A5F] bg-[#071426] px-3 py-2 text-sm text-[#EAF2FF] font-mono"
-                  />
+                  >
+                    <option value="">Auto-detect</option>
+                    <option value="IN">IN (+91 India)</option>
+                    <option value="US">US (+1 USA/Canada)</option>
+                    <option value="GB">GB (+44 UK)</option>
+                    <option value="AE">AE (+971 UAE)</option>
+                    <option value="SG">SG (+65 Singapore)</option>
+                    <option value="AU">AU (+61 Australia)</option>
+                    <option value="DE">DE (+49 Germany)</option>
+                  </select>
                 </div>
               )}
 
@@ -231,7 +237,11 @@ export const ModuleInvestigationPage: React.FC<{
             </div>
 
             {category === 'multi' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-[#1E3A5F]">
+              <div className="space-y-2 pt-2 border-t border-[#1E3A5F]">
+                <div className="text-[11px] text-[#00E5FF]">
+                  Smart Auto-Routing: A single identifier is automatically routed only to its matching module(s) instead of blindly running unrelated checks. Fill optional secondary targets below for a multi-target scan.
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {Object.entries(multiTargets).map(([key, val]) => (
                   <div key={key}>
                     <label className="block text-[11px] uppercase text-[#A8B7CA] mb-1">{key} Target (Optional)</label>
@@ -244,6 +254,7 @@ export const ModuleInvestigationPage: React.FC<{
                     />
                   </div>
                 ))}
+                </div>
               </div>
             )}
 

@@ -1,5 +1,8 @@
 from app.models.models import (
     AuditLog,
+    CaseEvidence,
+    CaseNote,
+    CEIRCase,
     CorrelationResult,
     DeviceSpecification,
     DomainRecord,
@@ -8,6 +11,7 @@ from app.models.models import (
     Investigation,
     IPRecord,
     PhoneRecord,
+    PoliceCase,
     ProviderConfiguration,
     ProviderResult,
     ReportFile,
@@ -36,4 +40,8 @@ __all__ = [
     "ReportFile",
     "AuditLog",
     "ProviderConfiguration",
+    "CEIRCase",
+    "PoliceCase",
+    "CaseNote",
+    "CaseEvidence",
 ]

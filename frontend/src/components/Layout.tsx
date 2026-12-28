@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   BookOpen,
+  Briefcase,
   Car,
   CreditCard,
   FileText,
@@ -34,6 +35,8 @@ const NAV_GROUPS = [
       { to: '/dashboard', label: 'Intelligence Dashboard', icon: LayoutDashboard },
       { to: '/investigate', label: 'Multi-Source Search', icon: Search },
       { to: '/correlation', label: 'Intelligence Correlation', icon: Network },
+      { to: '/cases', label: 'Case Management', icon: Briefcase },
+      { to: '/ceir', label: 'CEIR / Sanchar Saathi', icon: Smartphone },
       { to: '/history', label: 'Investigation History', icon: History },
       { to: '/reports', label: 'PDF Report Center', icon: FileText },
     ],
@@ -56,6 +59,7 @@ const NAV_GROUPS = [
     title: 'System & Governance',
     items: [
       { to: '/providers', label: 'Provider Integrations', icon: Plug },
+      { to: '/health', label: 'API Health Monitor', icon: Activity },
       { to: '/settings', label: 'Account Settings', icon: Settings },
       { to: '/privacy', label: 'Privacy & Security', icon: Lock },
       { to: '/docs', label: 'Documentation & Help', icon: BookOpen },

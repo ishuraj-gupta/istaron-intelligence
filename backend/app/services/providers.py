@@ -227,25 +227,48 @@ def serialize_provider(cfg: ProviderConfiguration) -> Dict[str, Any]:
         "last_success_at": cfg.last_success_at,
         "last_failure_at": cfg.last_failure_at,
         "last_error": cfg.last_error,
+        "last_http_status": cfg.last_http_status,
+        "last_error_category": cfg.last_error_category,
+        "last_response_time_ms": cfg.last_response_time_ms,
+        "last_verified_at": cfg.last_verified_at,
     }
 
 
 async def test_provider_connection(db: Session, cfg: ProviderConfiguration) -> Dict[str, Any]:
+    import time
     now = datetime.now(timezone.utc)
-    if cfg.endpoint_url.startswith(("local://", "dns://")):
-        cfg.connection_status = "CONNECTED"
-        cfg.last_success_at = now
-        cfg.last_error = None
+    t0 = time.perf_counter()
+
+    def _record(status: str, err: str | None = None, http_status: int | None = None, err_cat: str | None = None, ok: bool = False) -> Dict[str, Any]:
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        cfg.connection_status = status
+        cfg.last_http_status = http_status
+        cfg.last_error_category = err_cat
+        cfg.last_response_time_ms = latency_ms
+        cfg.last_verified_at = now
+        if ok:
+            cfg.last_success_at = now
+            cfg.last_error = None
+        else:
+            cfg.last_failure_at = now
+            cfg.last_error = err[:250] if err else None
         db.commit()
-        return {"provider_key": cfg.provider_key, "status": "CONNECTED", "message": "Local/DNS engine operational."}
+        return {
+            "provider_key": cfg.provider_key,
+            "status": status,
+            "http_status": http_status,
+            "error_category": err_cat,
+            "response_time_ms": latency_ms,
+            "message": err or "Provider verified and operational.",
+        }
+
+    if cfg.endpoint_url.startswith(("local://", "dns://")):
+        return _record("CONNECTED", err=None, http_status=None, err_cat=None, ok=True)
 
     meta = next((m for m in PROVIDER_CATALOG if m["provider_key"] == cfg.provider_key), None)
     raw_key = decrypt_secret(cfg.encrypted_api_key) if cfg.encrypted_api_key else ""
     if meta and meta.get("requires_key") and not raw_key:
-        cfg.connection_status = "NOT CONFIGURED"
-        cfg.last_error = "API key required but not configured."
-        db.commit()
-        return {"provider_key": cfg.provider_key, "status": "NOT CONFIGURED", "message": "API key not configured."}
+        return _record("NOT CONFIGURED", err="API key required but not configured.", err_cat="NOT_CONFIGURED", ok=False)
 
     try:
         headers = {"User-Agent": "ISTARON-Intelligence/1.0"}
@@ -254,9 +277,11 @@ async def test_provider_connection(db: Session, cfg: ProviderConfiguration) -> D
         if cfg.provider_key == "razorpay_ifsc":
             test_url = f"{cfg.endpoint_url.rstrip('/')}/SBIN0000001"
         elif cfg.provider_key == "ip_api":
-            test_url = f"{cfg.endpoint_url.rstrip('/')}/8.8.8.8"
+            test_url = f"https://ipwho.is/8.8.8.8"
         elif cfg.provider_key == "rdap_org":
             test_url = f"{cfg.endpoint_url.rstrip('/')}/domain/example.com"
+        elif cfg.provider_key == "crt_sh":
+            test_url = f"{cfg.endpoint_url.rstrip('/')}/?q=example.com&output=json"
         elif cfg.provider_key == "public_social_osint":
             test_url = "https://api.github.com/rate_limit"
         elif cfg.provider_key == "vehicle_registry_api":
@@ -274,68 +299,31 @@ async def test_provider_connection(db: Session, cfg: ProviderConfiguration) -> D
             params = {"imei": "353915101234567"}
             headers["Authorization"] = f"Bearer {raw_key}"
 
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
             resp = await client.get(test_url, headers=headers, params=params)
 
+        elapsed_ms = int((time.perf_counter() - t0) * 1000)
+
         if resp.status_code in (401, 403):
-            cfg.connection_status = "AUTHENTICATION FAILED"
-            cfg.last_failure_at = now
-            cfg.last_error = f"HTTP {resp.status_code} Unauthorized/Forbidden"
-            db.commit()
-            return {"provider_key": cfg.provider_key, "status": "AUTHENTICATION FAILED", "message": cfg.last_error}
-
+            return _record("AUTHENTICATION FAILED", f"HTTP {resp.status_code} Unauthorized/Forbidden", resp.status_code, "AUTH_FAILED", False)
         if resp.status_code == 429:
-            cfg.connection_status = "RATE LIMITED"
-            cfg.last_failure_at = now
-            cfg.last_error = "HTTP 429 Rate Limit Exceeded"
-            db.commit()
-            return {"provider_key": cfg.provider_key, "status": "RATE LIMITED", "message": cfg.last_error}
-
+            return _record("RATE LIMITED", "HTTP 429 Rate Limit Exceeded", 429, "RATE_LIMIT", False)
         if resp.status_code >= 500:
-            cfg.connection_status = "ERROR"
-            cfg.last_failure_at = now
-            cfg.last_error = f"Upstream HTTP {resp.status_code}"
-            db.commit()
-            return {"provider_key": cfg.provider_key, "status": "ERROR", "message": cfg.last_error}
+            return _record("ERROR", f"Upstream HTTP {resp.status_code}", resp.status_code, "UPSTREAM_5XX", False)
 
-        # Check Numverify JSON error payload (returns HTTP 200 with success=false on invalid key)
         if cfg.provider_key == "numverify":
             body = resp.json()
             if body.get("success") is False:
                 err_info = str((body.get("error") or {}).get("info", "Invalid API key"))
-                cfg.connection_status = "AUTHENTICATION FAILED"
-                cfg.last_failure_at = now
-                cfg.last_error = err_info[:250]
-                db.commit()
-                return {"provider_key": cfg.provider_key, "status": "AUTHENTICATION FAILED", "message": err_info}
+                return _record("AUTHENTICATION FAILED", err_info, resp.status_code, "AUTH_FAILED", False)
 
         if resp.status_code in (200, 404):
-            cfg.connection_status = "CONNECTED"
-            cfg.last_success_at = now
-            cfg.last_error = None
-            db.commit()
-            return {
-                "provider_key": cfg.provider_key,
-                "status": "CONNECTED",
-                "http_status": resp.status_code,
-                "message": "Provider verified and operational.",
-            }
+            final_status = "DEGRADED" if elapsed_ms > 4000 else "CONNECTED"
+            return _record(final_status, f"Slow response ({elapsed_ms} ms)" if final_status == "DEGRADED" else None, resp.status_code, "HIGH_LATENCY" if final_status == "DEGRADED" else None, True)
 
-        cfg.connection_status = "ERROR"
-        cfg.last_failure_at = now
-        cfg.last_error = f"Unexpected HTTP {resp.status_code}"
-        db.commit()
-        return {"provider_key": cfg.provider_key, "status": "ERROR", "message": cfg.last_error}
+        return _record("ERROR", f"Unexpected HTTP {resp.status_code}", resp.status_code, "UNEXPECTED_STATUS", False)
 
     except httpx.TimeoutException:
-        cfg.connection_status = "UNAVAILABLE"
-        cfg.last_failure_at = now
-        cfg.last_error = "Connection timed out after 8.0s"
-        db.commit()
-        return {"provider_key": cfg.provider_key, "status": "UNAVAILABLE", "message": cfg.last_error}
+        return _record("UNAVAILABLE", "Connection timed out after 8.0s", None, "TIMEOUT", False)
     except Exception as exc:
-        cfg.connection_status = "UNAVAILABLE"
-        cfg.last_failure_at = now
-        cfg.last_error = str(exc)[:200]
-        db.commit()
-        return {"provider_key": cfg.provider_key, "status": "UNAVAILABLE", "message": cfg.last_error}
+        return _record("UNAVAILABLE", str(exc)[:200], None, "NETWORK_ERROR", False)

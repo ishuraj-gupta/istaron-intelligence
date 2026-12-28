@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ipaddress
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -25,14 +27,14 @@ from app.models import (
     VehicleRecord,
 )
 from app.modules.base import ModuleOutput
-from app.modules.domain_intel import run_domain_intelligence
-from app.modules.email_intel import run_email_intelligence
-from app.modules.imei_intel import run_imei_intelligence
+from app.modules.domain_intel import DOMAIN_REGEX, run_domain_intelligence
+from app.modules.email_intel import EMAIL_REGEX, run_email_intelligence
+from app.modules.imei_intel import luhn_validate, run_imei_intelligence
 from app.modules.ip_intel import run_ip_intelligence
 from app.modules.phone_intel import run_phone_intelligence
 from app.modules.social_intel import run_social_intelligence
-from app.modules.upi_intel import run_upi_intelligence
-from app.modules.vehicle_intel import run_vehicle_intelligence
+from app.modules.upi_intel import IFSC_REGEX, UPI_REGEX, run_upi_intelligence
+from app.modules.vehicle_intel import GENERIC_PLATE_REGEX, IN_PLATE_REGEX, VIN_REGEX, run_vehicle_intelligence
 from app.services.pdf_generator import generate_seven_page_pdf
 from app.services.providers import get_provider_api_key
 
@@ -62,6 +64,60 @@ CATEGORY_MODULES: Dict[str, List[str]] = {
 }
 
 
+def classify_identifier(identifier: str) -> List[str]:
+    """Intelligently route a single identifier only to matching OSINT module(s) instead of blind fan-out."""
+    raw = identifier.strip()
+    if not raw:
+        return ["domain"]
+
+    # 1. Email (before UPI because both contain '@')
+    if EMAIL_REGEX.match(raw):
+        return ["email", "domain"]
+
+    # 2. UPI ID (has '@' without dot in handle)
+    if UPI_REGEX.match(raw.lower()):
+        return ["upi"]
+
+    # 3. IP address
+    try:
+        ipaddress.ip_address(raw)
+        return ["ip"]
+    except ValueError:
+        pass
+
+    # 4. Standalone IFSC code
+    if IFSC_REGEX.match(raw.upper()):
+        return ["upi"]
+
+    # 5. 15-digit IMEI
+    digits_only = re.sub(r"\D", "", raw)
+    if len(digits_only) == 15 and re.fullmatch(r"[\d\s\-]+", raw) and luhn_validate(digits_only):
+        return ["imei"]
+    if len(digits_only) == 15 and raw.isdigit():
+        return ["imei"]
+
+    # 6. Phone number (starts with '+' or 10-12 pure digits)
+    if raw.startswith("+") and 7 <= len(digits_only) <= 15:
+        return ["phone"]
+    if re.fullmatch(r"[\d\s\-().]+", raw) and 10 <= len(digits_only) <= 12:
+        return ["phone"]
+
+    # 7. Domain
+    cleaned_domain = raw.lower().removeprefix("https://").removeprefix("http://").split("/")[0].split(":")[0]
+    if DOMAIN_REGEX.match(cleaned_domain):
+        return ["domain"]
+
+    # 8. VIN or Indian/alphanumeric registration plate
+    cleaned_veh = re.sub(r"[\s\-]+", "", raw.upper())
+    if len(cleaned_veh) == 17 and VIN_REGEX.match(cleaned_veh):
+        return ["vehicle"]
+    if IN_PLATE_REGEX.match(cleaned_veh) or (GENERIC_PLATE_REGEX.match(cleaned_veh) and any(c.isdigit() for c in cleaned_veh)):
+        return ["vehicle"]
+
+    # 9. Fallback: public social username handle
+    return ["social"]
+
+
 def _update_stage(db: Session, inv: Investigation, stage_num: int, status: str = "running") -> None:
     label = dict(STAGES).get(stage_num, "Processing")
     inv.current_stage = stage_num
@@ -87,7 +143,6 @@ def _detect_duplicates_and_conflicts(provider_results: List[ProviderResult]) -> 
             seen_hashes[digest] = pr.id
         module_values.setdefault(pr.module_name, []).append(pr.normalized_data or {})
 
-    # Check for conflicting values within same module across independent providers
     for mod, items in module_values.items():
         if len(items) < 2:
             continue
@@ -112,13 +167,16 @@ async def execute_investigation(
         if not inv:
             return
 
-        # Stage 1: Input validation
+        # Stage 1: Input validation & smart module routing
         _update_stage(db, inv, 1, "running")
-        modules = inv.modules_executed or CATEGORY_MODULES.get(inv.category, [inv.category])
-        if inv.category == "multi" and secondary_identifiers:
-            modules = [k for k, v in secondary_identifiers.items() if v and v.strip()]
-            if not modules:
-                modules = ["domain"]
+        if inv.category == "multi":
+            if secondary_identifiers and any(v and v.strip() for v in secondary_identifiers.values()):
+                modules = [k for k, v in secondary_identifiers.items() if v and v.strip()]
+            else:
+                modules = classify_identifier(inv.identifier)
+        else:
+            modules = inv.modules_executed or CATEGORY_MODULES.get(inv.category, [inv.category])
+
         inv.modules_executed = modules
         inv.module_statuses = {m: "pending" for m in modules}
         db.commit()
@@ -146,7 +204,7 @@ async def execute_investigation(
         def _target_for(mod: str) -> str:
             if secondary_identifiers and secondary_identifiers.get(mod):
                 return secondary_identifiers[mod].strip()
-            if mod == "domain" and inv.category == "email" and "@" in inv.identifier:
+            if mod == "domain" and "@" in inv.identifier:
                 return inv.identifier.split("@", 1)[1].strip()
             return inv.identifier.strip()
 
@@ -195,7 +253,12 @@ async def execute_investigation(
                     confidence=pc.confidence,
                     latency_ms=pc.latency_ms,
                     error_message=pc.error_message,
-                    normalized_data=pc.normalized_data,
+                    normalized_data={
+                        **(pc.normalized_data or {}),
+                        **({"_source_url": pc.source_url} if pc.source_url else {}),
+                        **({"_http_status": pc.http_status} if pc.http_status is not None else {}),
+                        **({"_error_category": pc.error_category} if pc.error_category else {}),
+                    },
                 )
                 db.add(pr)
                 persisted_provider_results.append(pr)
@@ -423,20 +486,25 @@ async def execute_investigation(
             )
         db.flush()
 
-        # Stage 8: Confidence assessment
+        # Stage 8: Confidence assessment (Phase 10 canonical labels)
         _update_stage(db, inv, 8, "running")
         completed_calls = [pr for pr in persisted_provider_results if pr.status == "completed"]
+        no_result_calls = [pr for pr in persisted_provider_results if pr.status == "no_results"]
         avg_conf = (
             round(sum(pr.confidence for pr in completed_calls) / len(completed_calls), 2)
             if completed_calls
             else 0.0
         )
-        if avg_conf >= 0.85:
+        if dup_stats["conflicts"] > 0:
+            conf_label = "CONFLICTING"
+        elif avg_conf >= 0.85:
             conf_label = "VERIFIED"
         elif avg_conf >= 0.6:
             conf_label = "SOURCE-REPORTED"
         elif avg_conf > 0.0:
-            conf_label = "PROBABLE"
+            conf_label = "UNVERIFIED"
+        elif no_result_calls:
+            conf_label = "NO RESULTS"
         else:
             conf_label = "UNAVAILABLE"
 
@@ -465,8 +533,8 @@ async def execute_investigation(
         _update_stage(db, inv, 10, "running")
         generate_seven_page_pdf(db, inv.id)
 
-        inv.status = "completed"
-        inv.stage_label = "Completed"
+        inv.status = "completed" if completed_calls else ("no_results" if no_result_calls else "unavailable")
+        inv.stage_label = "Completed" if completed_calls else ("No Results" if no_result_calls else "Unavailable")
         inv.completed_at = datetime.now(timezone.utc)
         db.commit()
     except Exception as exc:

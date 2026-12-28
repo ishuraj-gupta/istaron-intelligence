@@ -7,6 +7,9 @@ import { DashboardPage } from './pages/DashboardPage';
 import { ModuleInvestigationPage } from './pages/ModuleInvestigationPage';
 import { CorrelationPage, HistoryPage, ReportsPage } from './pages/CorrelationHistoryReportsPages';
 import { DocsPage, PrivacyPage, ProvidersPage, SettingsPage } from './pages/ProvidersSettingsPages';
+import { ApiHealthPage } from './pages/ApiHealthPage';
+import { CeirCasePage } from './pages/CeirCasePage';
+import { PoliceCasesPage } from './pages/PoliceCasesPage';
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -48,6 +51,9 @@ export const App: React.FC = () => {
           <Route path="/history" element={<ProtectedRoute><HistoryPage /></ProtectedRoute>} />
           <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
           <Route path="/providers" element={<ProtectedRoute><ProvidersPage /></ProtectedRoute>} />
+          <Route path="/health" element={<ProtectedRoute><ApiHealthPage /></ProtectedRoute>} />
+          <Route path="/ceir" element={<ProtectedRoute><CeirCasePage /></ProtectedRoute>} />
+          <Route path="/cases" element={<ProtectedRoute><PoliceCasesPage /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
           <Route path="/privacy" element={<ProtectedRoute><PrivacyPage /></ProtectedRoute>} />
           <Route path="/docs" element={<DocsPage />} />

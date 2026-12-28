@@ -188,8 +188,9 @@ def generate_seven_page_pdf(db: Session, investigation_id: str) -> ReportFile:
     summary = inv.summary or {}
     story: List[Any] = []
 
-    # ================= PAGE 1: INTELLIGENCE COVER =================
+    # ================= PAGE 1: INVESTIGATION COVER =================
     story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("PAGE 1 — INVESTIGATION COVER", st["h2"]))
     story.append(Paragraph("ISTARON INTELLIGENCE", st["h1"]))
     story.append(Paragraph(settings.APP_DIVISION, st["h2"]))
     story.append(Paragraph("One Search. Multiple Intelligence Sources. One Consolidated Report.", st["sub"]))
@@ -309,8 +310,8 @@ def generate_seven_page_pdf(db: Session, investigation_id: str) -> ReportFile:
         )
     story.append(PageBreak())
 
-    # ================= PAGE 3: RECORDS AND LINKED INTELLIGENCE =================
-    story.append(Paragraph("PAGE 3 — RECORDS AND LINKED INTELLIGENCE", st["h2"]))
+    # ================= PAGE 3: PROVIDER RESULTS =================
+    story.append(Paragraph("PAGE 3 — PROVIDER RESULTS", st["h2"]))
     story.append(Paragraph("Provider execution logs, record provenance, duplicate detection, and conflict analysis.", st["sub"]))
 
     if provider_results:
@@ -338,8 +339,8 @@ def generate_seven_page_pdf(db: Session, investigation_id: str) -> ReportFile:
         story.append(Paragraph("No provider records logged.", st["body"]))
     story.append(PageBreak())
 
-    # ================= PAGE 4: DEEP RESEARCH =================
-    story.append(Paragraph("PAGE 4 — DEEP RESEARCH", st["h2"]))
+    # ================= PAGE 4: LINKED RECORDS =================
+    story.append(Paragraph("PAGE 4 — LINKED RECORDS", st["h2"]))
     story.append(Paragraph("Technical infrastructure, public social OSINT, network, vehicle, and financial metadata.", st["sub"]))
 
     if domain_recs:
@@ -420,9 +421,9 @@ def generate_seven_page_pdf(db: Session, investigation_id: str) -> ReportFile:
         story.append(Paragraph("No secondary technical modules were required for this investigation scope.", st["body"]))
     story.append(PageBreak())
 
-    # ================= PAGE 5: ENTITY ANALYSIS =================
-    story.append(Paragraph("PAGE 5 — ENTITY ANALYSIS", st["h2"]))
-    story.append(Paragraph("Correlated entities, independent source verification, and data-quality warnings.", st["sub"]))
+    # ================= PAGE 5: CORRELATION ANALYSIS =================
+    story.append(Paragraph("PAGE 5 — CORRELATION ANALYSIS", st["h2"]))
+    story.append(Paragraph("Correlated entities, independent source verification, and classification confidence.", st["sub"]))
 
     if correlations:
         c_rows = [
@@ -455,35 +456,38 @@ def generate_seven_page_pdf(db: Session, investigation_id: str) -> ReportFile:
             story.append(Paragraph(f"! {_safe_text(w)}", st["warn"]))
     story.append(PageBreak())
 
-    # ================= PAGE 6: DISCLAIMER AND LEGAL DECLARATION =================
-    story.append(Paragraph("PAGE 6 — DISCLAIMER AND LEGAL DECLARATION", st["h2"]))
+    # ================= PAGE 6: EVIDENCE AND LIMITATIONS =================
+    story.append(Paragraph("PAGE 6 — EVIDENCE AND LIMITATIONS", st["h2"]))
     story.append(
         _kv_table(
             [
-                ("Authorized-Use Statement", "This report was generated exclusively for an authorized investigation declared by the authenticated user."),
-                ("Non-Government Declaration", "ISTARON INTELLIGENCE is a private, non-government OSINT software platform and has no affiliation with law enforcement, telecom regulators, or intelligence agencies."),
-                ("Data-Source Limitations", "All findings reflect publicly accessible records, numbering-plan standards, or user-configured authorized APIs at the time of retrieval. Fields marked UNAVAILABLE were not fabricated."),
-                ("Privacy & Data Minimization", "ISTARON does not access private subscriber databases, bank balances, private messages, passwords, or real-time GPS coordinates."),
-                ("Retention Policy", "Investigation records and PDF dossiers are subject to automated user-configured retention limits and secure deletion controls."),
-                ("User Responsibility", "The investigator bears sole legal responsibility for compliance with applicable privacy, telecom, and data-protection laws (GDPR, DPDP, etc.)."),
+                ("Verification & Data Integrity", f"Report Code: {inv.report_code} | Generated: {generated_str} | Classification: {inv.confidence_label}"),
+                ("Unavailable / Unconfigured Fields", ", ".join(summary.get("unavailable_fields", [])) or "None"),
+                ("Duplicate / Conflicting Records", f"Duplicates: {summary.get('duplicate_records', 0)} | Conflicts: {summary.get('conflicting_records', 0)}"),
+                ("IMEI / Phone / IP Limitations", "IMEI never reveals live GPS location or subscriber identity. Caller-ID labels are not confirmed SIM ownership. Approximate IP geolocation does not identify a physical street address."),
+                ("Official Indian CEIR Notice", "For lost/stolen device blocking in India, file via official portals https://www.ceir.gov.in/ and https://www.sancharsaathi.gov.in/."),
             ],
             st,
         )
     )
+    if warnings:
+        story.append(Spacer(1, 3 * mm))
+        story.append(Paragraph("DATA-QUALITY WARNINGS", st["h3"]))
+        for w in warnings[:8]:
+            story.append(Paragraph(f"! {_safe_text(w)}", st["warn"]))
     story.append(PageBreak())
 
-    # ================= PAGE 7: PLATFORM INFORMATION =================
-    story.append(Paragraph("PAGE 7 — PLATFORM INFORMATION & VERIFICATION", st["h2"]))
+    # ================= PAGE 7: LEGAL DISCLAIMER AND SOURCE REFERENCES =================
+    story.append(Paragraph("PAGE 7 — LEGAL DISCLAIMER AND SOURCE REFERENCES", st["h2"]))
     story.append(
         _kv_table(
             [
-                ("Platform Name", settings.APP_NAME),
-                ("Product Designation", settings.APP_DIVISION),
-                ("Available Intelligence Services", "Phone Intelligence, IMEI/TAC Intelligence, Email OSINT, Digital Footprint, Social Media OSINT, IP & Domain Intelligence, Vehicle & UPI Metadata, Multi-Source Correlation"),
-                ("Contact Details", "security@istaron-intelligence.local  |  https://istaron-intelligence.local"),
-                ("Report ID", inv.report_code),
-                ("Generated Timestamp", generated_str),
-                ("Report Verification Identifier", verification_id),
+                ("Platform & Verification ID", f"{settings.APP_NAME} | Verification ID: {verification_id}"),
+                ("Non-Government Declaration", "ISTARON INTELLIGENCE is a private, non-government OSINT software platform and has no affiliation with law enforcement, telecom regulators, or government agencies."),
+                ("Authorized-Use Statement", "This report was generated exclusively for an authorized investigation declared by the authenticated user. Missing fields are never fabricated."),
+                ("Privacy & Retention Policy", "ISTARON does not access private subscriber databases, bank balances, private messages, passwords, or real-time GPS coordinates. Subject to user retention limits."),
+                ("User Responsibility", "The investigator bears sole legal responsibility for compliance with applicable privacy, telecom, and data-protection laws (GDPR, DPDP, etc.)."),
+                ("Primary Source References", ", ".join(sorted({pr.provider_name for pr in provider_results})) or "None"),
             ],
             st,
         )
@@ -531,3 +535,128 @@ def generate_seven_page_pdf(db: Session, investigation_id: str) -> ReportFile:
     db.commit()
     db.refresh(rf)
     return rf
+
+
+def generate_ceir_case_pdf(case) -> bytes:
+    import io
+    buf = io.BytesIO()
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    st = _styles()
+    story: List[Any] = [
+        Paragraph("ISTARON INTELLIGENCE — CEIR CASE SUPPORT SUMMARY", st["h2"]),
+        Paragraph(f"Case Number: {_safe_text(case.case_number)} | Status: {_safe_text(case.status)}", st["sub"]),
+        _kv_table(
+            [
+                ("Case Number", case.case_number),
+                ("FIR / Police Complaint Ref", case.fir_reference or "UNAVAILABLE"),
+                ("Police Station", case.police_station or "UNAVAILABLE"),
+                ("IMEI 1", case.imei_1),
+                ("IMEI 2", case.imei_2 or "N/A"),
+                ("Device Brand / Model", f"{case.device_brand or ''} {case.device_model or ''}".strip() or "UNAVAILABLE"),
+                ("Official CEIR Request ID", case.ceir_request_id or "PENDING"),
+                ("Incident Date", case.incident_date or "UNAVAILABLE"),
+                ("Official CEIR Portal", "https://www.ceir.gov.in/ | https://www.sancharsaathi.gov.in/"),
+            ],
+            st,
+        ),
+        Spacer(1, 4 * mm),
+        Paragraph("TRACEABILITY UPDATES (OFFICIAL CHANNELS ONLY)", st["h3"]),
+    ]
+    updates = case.traceability_updates or []
+    if updates:
+        story.append(
+            _grid_table(
+                ["Timestamp", "Source", "Channel", "Note"],
+                [[u.get("timestamp", ""), u.get("source", ""), u.get("channel", ""), u.get("note", "")] for u in updates],
+                st,
+                [38 * mm, 36 * mm, 36 * mm, 70 * mm],
+            )
+        )
+    else:
+        story.append(Paragraph("No traceability updates recorded yet.", st["body"]))
+
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("EVIDENCE ATTACHMENTS & SHA-256 INTEGRITY", st["h3"]))
+    items = case.evidence_items or []
+    if items:
+        story.append(
+            _grid_table(
+                ["Title", "Filename", "Source", "SHA-256"],
+                [[it.get("title", ""), it.get("filename", ""), it.get("source", ""), it.get("sha256", "")] for it in items],
+                st,
+                [35 * mm, 35 * mm, 35 * mm, 75 * mm],
+            )
+        )
+    else:
+        story.append(Paragraph("No evidence items attached.", st["body"]))
+
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("DISCLAIMER: ISTARON is a private non-government case-documentation platform. It does not access, scrape, or automate the official DoT CEIR portal.", st["warn"]))
+
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=22 * mm, bottomMargin=18 * mm)
+    doc.build(
+        story,
+        onFirstPage=lambda c, d: _draw_page_chrome(c, d, case.case_number, now),
+        onLaterPages=lambda c, d: _draw_page_chrome(c, d, case.case_number, now),
+    )
+    return buf.getvalue()
+
+
+def generate_police_case_pdf(case, notes: list, evidence: list) -> bytes:
+    import io
+    buf = io.BytesIO()
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    st = _styles()
+    story: List[Any] = [
+        Paragraph("ISTARON INTELLIGENCE — INVESTIGATION CASE SUMMARY", st["h2"]),
+        Paragraph(f"Case Ref: {_safe_text(case.case_reference)} | Status: {_safe_text(case.status)}", st["sub"]),
+        _kv_table(
+            [
+                ("Case Reference", case.case_reference),
+                ("FIR / Complaint Reference", case.fir_reference or "UNAVAILABLE"),
+                ("Authorized Investigator", f"{case.investigator_name} ({case.investigator_badge_id or 'ID Not Specified'})"),
+                ("Organization / Unit", case.organization or "UNAVAILABLE"),
+                ("Investigation Purpose", case.purpose),
+                ("Linked Investigations", ", ".join(case.linked_investigation_ids or []) or "None"),
+            ],
+            st,
+        ),
+        Spacer(1, 4 * mm),
+        Paragraph("INVESTIGATION TIMELINE & CASE NOTES", st["h3"]),
+    ]
+    if notes:
+        story.append(
+            _grid_table(
+                ["Timestamp", "Author", "Source", "Content"],
+                [[n.created_at.strftime("%Y-%m-%d %H:%M UTC"), n.author_name, n.source, n.content] for n in notes],
+                st,
+                [36 * mm, 32 * mm, 32 * mm, 80 * mm],
+            )
+        )
+    else:
+        story.append(Paragraph("No case notes recorded.", st["body"]))
+
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("EVIDENCE LOG (SHA-256 INTEGRITY CHECKSUMS)", st["h3"]))
+    if evidence:
+        story.append(
+            _grid_table(
+                ["Title", "Type", "Source", "SHA-256 Hash"],
+                [[e.title, e.evidence_type, e.source_attribution, e.sha256_hash] for e in evidence],
+                st,
+                [36 * mm, 24 * mm, 38 * mm, 82 * mm],
+            )
+        )
+    else:
+        story.append(Paragraph("No evidence items logged.", st["body"]))
+
+    story.append(Spacer(1, 4 * mm))
+    story.append(Paragraph("COMPLIANCE NOTICE: ISTARON is a private non-government software tool for organizing authorized digital evidence. No government or police affiliation is claimed.", st["warn"]))
+
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=22 * mm, bottomMargin=18 * mm)
+    doc.build(
+        story,
+        onFirstPage=lambda c, d: _draw_page_chrome(c, d, case.case_reference, now),
+        onLaterPages=lambda c, d: _draw_page_chrome(c, d, case.case_reference, now),
+    )
+    return buf.getvalue()

@@ -15,6 +15,11 @@ class ProviderCallRecord:
     latency_ms: int
     normalized_data: Dict[str, Any] = field(default_factory=dict)
     error_message: Optional[str] = None
+    source_url: Optional[str] = None
+    http_status: Optional[int] = None
+    error_category: Optional[str] = None
+    raw_reference: Optional[str] = None
+    limitations: Optional[str] = None
     retrieved_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 

@@ -9,6 +9,7 @@ from app.models import ProviderConfiguration, User
 from app.schemas import ProviderConfigUpsert
 from app.services.audit import log_audit
 from app.services.providers import (
+    PROVIDER_CATALOG,
     ensure_user_providers,
     serialize_provider,
     test_provider_connection,
@@ -21,6 +22,38 @@ router = APIRouter(prefix="/api/providers", tags=["Provider Integrations"])
 def list_providers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     configs = ensure_user_providers(db, user.id)
     return [serialize_provider(c) for c in configs]
+
+
+@router.get("/health")
+def get_provider_health(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    configs = ensure_user_providers(db, user.id)
+    items = [serialize_provider(c) for c in configs]
+    summary = {
+        "total": len(items),
+        "connected": sum(1 for i in items if i["connection_status"] == "CONNECTED"),
+        "degraded": sum(1 for i in items if i["connection_status"] == "DEGRADED"),
+        "not_configured": sum(1 for i in items if i["connection_status"] == "NOT CONFIGURED"),
+        "auth_failed": sum(1 for i in items if i["connection_status"] == "AUTHENTICATION FAILED"),
+        "rate_limited": sum(1 for i in items if i["connection_status"] == "RATE LIMITED"),
+        "unavailable": sum(1 for i in items if i["connection_status"] in ("UNAVAILABLE", "ERROR")),
+    }
+    return {"summary": summary, "providers": items}
+
+
+@router.post("/health/check-all")
+async def check_all_providers_health(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    configs = ensure_user_providers(db, user.id)
+    results = []
+    for cfg in configs:
+        res = await test_provider_connection(db, cfg)
+        results.append(res)
+    log_audit(db, "PROVIDER_HEALTH_CHECK_ALL", "provider", user_id=user.id, request=request)
+    items = [serialize_provider(c) for c in configs]
+    return {"results": results, "providers": items}
 
 
 @router.put("")
@@ -49,6 +82,7 @@ def update_provider(
         cfg.encrypted_api_key = encrypt_secret(cleaned_key) if cleaned_key else None
         # Only mark CONNECTED after an explicit successful test
         cfg.connection_status = "UNAVAILABLE" if cleaned_key else "NOT CONFIGURED"
+        cfg.last_error_category = None if cleaned_key else "NOT_CONFIGURED"
     cfg.is_enabled = payload.is_enabled
     db.commit()
     db.refresh(cfg)

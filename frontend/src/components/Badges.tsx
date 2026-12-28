@@ -3,7 +3,7 @@ import { CheckCircle2, AlertTriangle, HelpCircle, XCircle, Clock, Loader2 } from
 
 export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
   const s = (status || 'UNAVAILABLE').toUpperCase();
-  if (['VERIFIED', 'COMPLETED', 'HEALTHY', 'ACTIVE', 'CONNECTED', 'CLEAN', 'LOW', 'PUBLIC_PROFILE_FOUND'].includes(s)) {
+  if (['VERIFIED', 'COMPLETED', 'HEALTHY', 'ACTIVE', 'CONNECTED', 'CLEAN', 'LOW', 'PUBLIC_PROFILE_FOUND', 'INTACT', 'OPEN', 'SUBMITTED'].includes(s)) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#20C997]/15 px-2.5 py-0.5 text-xs font-medium text-[#20C997] border border-[#20C997]/30">
         <CheckCircle2 className="h-3 w-3" /> {s}
@@ -17,7 +17,7 @@ export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
       </span>
     );
   }
-  if (['CONFLICTING', 'WARNING', 'DEGRADED', 'RATE LIMITED', 'REQUIRES_PLATFORM_AUTH_TO_VERIFY', 'NO_RESULTS'].includes(s)) {
+  if (['CONFLICTING', 'WARNING', 'DEGRADED', 'RATE LIMITED', 'UNVERIFIED', 'REQUIRES_PLATFORM_AUTH_TO_VERIFY', 'NO_RESULTS', 'NO RESULTS', 'PENDING'].includes(s)) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-[#FFB020]/15 px-2.5 py-0.5 text-xs font-medium text-[#FFB020] border border-[#FFB020]/30">
         <AlertTriangle className="h-3 w-3" /> {s}

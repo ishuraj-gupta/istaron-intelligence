@@ -9,7 +9,8 @@ from app.modules.base import ModuleOutput, ProviderCallRecord, Timer
 
 VIN_REGEX = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 IN_PLATE_REGEX = re.compile(r"^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{4}$")
-GENERIC_PLATE_REGEX = re.compile(r"^[A-Z0-9\-]{4,12}$")
+# Must contain BOTH letters and digits so plain usernames/phone numbers never falsely pass as vehicle plates
+GENERIC_PLATE_REGEX = re.compile(r"^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9\-]{5,12}$")
 
 TRANSLITERATION = {
     **{str(i): i for i in range(10)},
@@ -40,6 +41,7 @@ async def run_vehicle_intelligence(identifier: str, vehicle_api_key: str = "") -
 
     if is_vin:
         checksum_ok = validate_vin_checksum(cleaned)
+        vpic_url = f"https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{cleaned}?format=json"
         record: Dict[str, Any] = {
             "registration_or_vin": cleaned,
             "input_type": "VIN",
@@ -53,7 +55,7 @@ async def run_vehicle_intelligence(identifier: str, vehicle_api_key: str = "") -
         }
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                r = await client.get(f"https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/{cleaned}?format=json")
+                r = await client.get(vpic_url)
             if r.status_code == 200:
                 res = (r.json().get("Results") or [{}])[0]
                 make = res.get("Make") or None
@@ -74,8 +76,10 @@ async def run_vehicle_intelligence(identifier: str, vehicle_api_key: str = "") -
                         module_name="vehicle",
                         provider_name="NHTSA vPIC Public VIN API",
                         status="completed" if make else "no_results",
-                        confidence=0.92 if make else 0.5,
+                        confidence=0.92 if make else 0.0,
                         latency_ms=t.elapsed_ms(),
+                        http_status=200,
+                        source_url=vpic_url,
                         normalized_data={"make": make, "model": model, "year": res.get("ModelYear")},
                     )
                 )
@@ -93,6 +97,20 @@ async def run_vehicle_intelligence(identifier: str, vehicle_api_key: str = "") -
                             "confidence_score": 0.9,
                         }
                     )
+            else:
+                provider_calls.append(
+                    ProviderCallRecord(
+                        module_name="vehicle",
+                        provider_name="NHTSA vPIC Public VIN API",
+                        status="unavailable",
+                        confidence=0.0,
+                        latency_ms=t.elapsed_ms(),
+                        http_status=r.status_code,
+                        source_url=vpic_url,
+                        error_category="UPSTREAM_ERROR",
+                        error_message=f"HTTP {r.status_code}",
+                    )
+                )
         except Exception as exc:
             provider_calls.append(
                 ProviderCallRecord(
@@ -101,6 +119,8 @@ async def run_vehicle_intelligence(identifier: str, vehicle_api_key: str = "") -
                     status="unavailable",
                     confidence=0.0,
                     latency_ms=t.elapsed_ms(),
+                    source_url=vpic_url,
+                    error_category="NETWORK_ERROR",
                     error_message=str(exc)[:180],
                 )
             )
@@ -124,14 +144,17 @@ async def run_vehicle_intelligence(identifier: str, vehicle_api_key: str = "") -
                 module_name="vehicle",
                 provider_name="Registration Format Validator",
                 status="completed" if format_valid else "failed",
-                confidence=0.85 if is_in_plate else (0.6 if format_valid else 0.0),
+                confidence=0.85 if is_in_plate else (0.55 if format_valid else 0.0),
                 latency_ms=t.elapsed_ms(),
+                source_url="local://vehicle-format",
+                error_category=None if format_valid else "INVALID_INPUT",
+                error_message=None if format_valid else "Input does not match a valid VIN or alphanumeric registration plate.",
                 normalized_data={"format_valid": format_valid, "is_indian_rto_format": is_in_plate},
             )
         )
         if not vehicle_api_key:
             unavailable_fields.extend(["registered_vehicle_make_model", "vehicle_status", "fitness_and_rc_metadata"])
-            warnings.append("Authorized regional vehicle registry API key not configured; owner/RC metadata is UNAVAILABLE.")
+            warnings.append("Authorized regional vehicle registry (e.g. Vahan/Parivahan) API key not configured; owner/RC metadata is UNAVAILABLE.")
 
     return ModuleOutput(
         module_name="vehicle",

@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, investigations, providers, reports
+from app.api import auth, cases, ceir, investigations, providers, reports
 from app.core.config import get_settings
 from app.core.database import Base, engine
 from app.core.security import SecurityHeadersMiddleware
@@ -74,6 +74,8 @@ app.include_router(auth.router)
 app.include_router(investigations.router)
 app.include_router(reports.router)
 app.include_router(providers.router)
+app.include_router(ceir.router)
+app.include_router(cases.router)
 
 
 @app.get("/api/health")

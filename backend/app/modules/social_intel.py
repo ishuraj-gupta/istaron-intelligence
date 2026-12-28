@@ -52,7 +52,9 @@ async def _check_platform(
                         "public_repos": d.get("public_repos"),
                         "followers": d.get("followers"),
                         "location": d.get("location"),
+                        "http_status": 200,
                     },
+                    "http_status": 200,
                     "provider_name": "GitHub Public REST API",
                     "latency_ms": t.elapsed_ms(),
                 }
@@ -65,7 +67,8 @@ async def _check_platform(
                     "display_name": None,
                     "bio_summary": None,
                     "external_links": [],
-                    "public_metadata": {},
+                    "public_metadata": {"http_status": 404},
+                    "http_status": 404,
                     "provider_name": "GitHub Public REST API",
                     "latency_ms": t.elapsed_ms(),
                 }
@@ -82,7 +85,8 @@ async def _check_platform(
                         "display_name": d.get("name"),
                         "bio_summary": (d.get("subreddit") or {}).get("public_description"),
                         "external_links": [],
-                        "public_metadata": {"total_karma": d.get("total_karma")},
+                        "public_metadata": {"total_karma": d.get("total_karma"), "http_status": 200},
+                        "http_status": 200,
                         "provider_name": "Reddit Public JSON",
                         "latency_ms": t.elapsed_ms(),
                     }
@@ -95,17 +99,14 @@ async def _check_platform(
                     "display_name": None,
                     "bio_summary": None,
                     "external_links": [],
-                    "public_metadata": {},
+                    "public_metadata": {"http_status": 404},
+                    "http_status": 404,
                     "provider_name": "Reddit Public JSON",
                     "latency_ms": t.elapsed_ms(),
                 }
 
-        # Public URL reachability check without bypassing login walls
         if resp.status_code == 200:
-            # Many platforms return 200 with login wall; mark clearly as UNVERIFIED_PUBLIC_PAGE unless confirmed
-            status_label = "PUBLIC_URL_REACHABLE"
-            if platform in ("Instagram", "LinkedIn", "Facebook", "X"):
-                status_label = "REQUIRES_PLATFORM_AUTH_TO_VERIFY"
+            status_label = "REQUIRES_PLATFORM_AUTH_TO_VERIFY" if platform in ("Instagram", "LinkedIn", "Facebook", "X") else "PUBLIC_URL_REACHABLE"
             return {
                 "platform": platform,
                 "username": username,
@@ -114,7 +115,8 @@ async def _check_platform(
                 "display_name": None,
                 "bio_summary": None,
                 "external_links": [],
-                "public_metadata": {"http_status": resp.status_code},
+                "public_metadata": {"http_status": 200},
+                "http_status": 200,
                 "provider_name": "Public HTTP URL Check",
                 "latency_ms": t.elapsed_ms(),
             }
@@ -128,6 +130,7 @@ async def _check_platform(
                 "bio_summary": None,
                 "external_links": [],
                 "public_metadata": {"http_status": 404},
+                "http_status": 404,
                 "provider_name": "Public HTTP URL Check",
                 "latency_ms": t.elapsed_ms(),
             }
@@ -141,6 +144,7 @@ async def _check_platform(
                 "bio_summary": None,
                 "external_links": [],
                 "public_metadata": {"http_status": resp.status_code},
+                "http_status": resp.status_code,
                 "provider_name": "Public HTTP URL Check",
                 "latency_ms": t.elapsed_ms(),
             }
@@ -154,6 +158,7 @@ async def _check_platform(
             "bio_summary": None,
             "external_links": [],
             "public_metadata": {"error": str(exc)[:120]},
+            "http_status": None,
             "provider_name": "Public HTTP URL Check",
             "latency_ms": t.elapsed_ms(),
         }
@@ -173,6 +178,7 @@ async def run_social_intelligence(identifier: str) -> ModuleOutput:
                     status="failed",
                     confidence=0.0,
                     latency_ms=0,
+                    error_category="INVALID_INPUT",
                     error_message="Invalid username format (allowed: alphanumeric, ., _, -).",
                 )
             ],
@@ -185,15 +191,19 @@ async def run_social_intelligence(identifier: str) -> ModuleOutput:
         )
 
     found = [p for p in profiles if p["existence_status"] == "PUBLIC_PROFILE_FOUND"]
+    not_found = [p for p in profiles if p["existence_status"] == "NOT_FOUND"]
+
     provider_calls = [
         ProviderCallRecord(
             module_name="social",
             provider_name=f"{p['platform']} ({p['provider_name']})",
-            status="completed" if p["existence_status"] in ("PUBLIC_PROFILE_FOUND", "PUBLIC_URL_REACHABLE") else (
+            status="completed" if p["existence_status"] == "PUBLIC_PROFILE_FOUND" else (
                 "no_results" if p["existence_status"] == "NOT_FOUND" else "unavailable"
             ),
-            confidence=0.9 if p["existence_status"] == "PUBLIC_PROFILE_FOUND" else 0.3,
+            confidence=0.9 if p["existence_status"] == "PUBLIC_PROFILE_FOUND" else 0.0,
             latency_ms=p["latency_ms"],
+            http_status=p.get("http_status"),
+            source_url=p["profile_url"],
             normalized_data={"profile_url": p["profile_url"], "status": p["existence_status"]},
         )
         for p in profiles
@@ -214,17 +224,25 @@ async def run_social_intelligence(identifier: str) -> ModuleOutput:
         for p in found
     ]
 
+    # Never falsely report 'completed' if 0 confirmed public profiles were retrieved
+    if found:
+        overall_status = "completed"
+    elif not_found:
+        overall_status = "no_results"
+    else:
+        overall_status = "unavailable"
+
     return ModuleOutput(
         module_name="social",
-        status="completed",
+        status=overall_status,
         primary_record={
             "username": raw,
             "platforms_checked": len(profiles),
             "public_profiles_found": len(found),
             "profiles": profiles,
-            "attribution_disclaimer": "Username matches across public platforms are not proof of identity or phone ownership.",
+            "attribution_disclaimer": "Username matches across public platforms are NOT proof of identity or phone ownership.",
         },
         provider_calls=provider_calls,
         entities=entities,
-        warnings=[] if found else ["No unauthenticated public profiles confirmed; some platforms require login to verify."],
+        warnings=[] if found else ["No unauthenticated public profiles confirmed; login-walled platforms require authorized API access."],
     )
