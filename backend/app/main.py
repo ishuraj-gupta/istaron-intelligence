@@ -86,7 +86,7 @@ def health_check():
 
 
 # Serve built React SPA when frontend/dist exists (e.g. Render / Docker single-service deployment)
-_FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if _FRONTEND_DIST.is_dir():
     _assets_dir = _FRONTEND_DIST / "assets"
     if _assets_dir.is_dir():
