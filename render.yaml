@@ -14,15 +14,9 @@ services:
         generateValue: true
       - key: API_KEY_ENCRYPTION_KEY
         value: ""
+      # Defaults to local SQLite so Render's 1-free-Postgres limit doesn't block deploy.
+      # Replace with any PostgreSQL connection string (e.g. Neon/Supabase/Render DB) in Environment settings for persistent cloud DB.
       - key: DATABASE_URL
-        fromDatabase:
-          name: istaron-db
-          property: connectionString
+        value: sqlite:///./storage/istaron.db
       - key: CORS_ORIGINS
         value: "*"
-
-databases:
-  - name: istaron-db
-    plan: free
-    databaseName: istaron_db
-    user: istaron
