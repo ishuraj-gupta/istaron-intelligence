@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import ipaddress
+import socket
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy.orm import Session
@@ -234,6 +237,47 @@ def serialize_provider(cfg: ProviderConfiguration) -> Dict[str, Any]:
     }
 
 
+def validate_provider_endpoint_url(url: str) -> None:
+    """Block SSRF attempts targeting internal, loopback, link-local, or cloud metadata addresses."""
+    raw = (url or "").strip()
+    if raw.startswith(("local://", "dns://")):
+        return
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("https", "http"):
+        raise ValueError("Endpoint URL must use https://, http://, local://, or dns:// scheme.")
+    if parsed.scheme == "http" and parsed.hostname != "ip-api.com":
+        raise ValueError("Plain http:// is only allowed for ip-api.com; use https:// for external providers.")
+    host = parsed.hostname
+    if not host:
+        raise ValueError("Endpoint URL must include a valid hostname.")
+    if host.lower() in ("localhost", "metadata.google.internal"):
+        raise ValueError("Internal or loopback hostnames are not permitted.")
+
+    # Check literal IP first
+    def _assert_public_ip(ip_str: str) -> None:
+        ip_obj = ipaddress.ip_address(ip_str)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+            raise ValueError(f"Blocked non-public IP address ({ip_str}) in provider endpoint.")
+
+    try:
+        _assert_public_ip(host)
+        return
+    except ValueError as exc:
+        if "Blocked non-public" in str(exc):
+            raise
+
+    # Resolve hostname and verify all resolved IPs are public
+    try:
+        infos = socket.getaddrinfo(host, None)
+        for info in infos:
+            _assert_public_ip(info[4][0])
+    except ValueError:
+        raise
+    except socket.gaierror:
+        # Unresolvable at config time is allowed only if not obviously local; live test will report UNAVAILABLE
+        pass
+
+
 async def test_provider_connection(db: Session, cfg: ProviderConfiguration) -> Dict[str, Any]:
     import time
     now = datetime.now(timezone.utc)
@@ -264,6 +308,11 @@ async def test_provider_connection(db: Session, cfg: ProviderConfiguration) -> D
 
     if cfg.endpoint_url.startswith(("local://", "dns://")):
         return _record("CONNECTED", err=None, http_status=None, err_cat=None, ok=True)
+
+    try:
+        validate_provider_endpoint_url(cfg.endpoint_url)
+    except ValueError as exc:
+        return _record("ERROR", err=str(exc), http_status=None, err_cat="INVALID_ENDPOINT", ok=False)
 
     meta = next((m for m in PROVIDER_CATALOG if m["provider_key"] == cfg.provider_key), None)
     raw_key = decrypt_secret(cfg.encrypted_api_key) if cfg.encrypted_api_key else ""

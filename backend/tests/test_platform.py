@@ -351,3 +351,119 @@ def test_api_health_monitor_ceir_and_police_case_workflows():
     assert case_pdf.content[:4] == b"%PDF"
     assert client.get(f"/api/cases/{case_id}", headers=hb).status_code == 404
     assert client.delete(f"/api/cases/{case_id}", headers=ha).status_code == 200
+
+
+def test_security_hardening_ssrf_production_tokens_uploads_and_pdf_regen():
+    la = client.post("/api/auth/login", json={"email": "analyst_a@example.com", "password": "StrongPassword!123"})
+    lb = client.post("/api/auth/login", json={"email": "analyst_b@example.com", "password": "StrongPassword!456"})
+    ha = {"Authorization": f"Bearer {la.json()['access_token']}"}
+    hb = {"Authorization": f"Bearer {lb.json()['access_token']}"}
+
+    # 1. Production mode must NEVER leak verification_token_preview or reset_token_preview
+    from app.core.config import get_settings
+    settings = get_settings()
+    orig_env = settings.APP_ENV
+    try:
+        settings.APP_ENV = "production"
+        reg_p = client.post(
+            "/api/auth/register",
+            json={"email": "prod_check@example.com", "password": "StrongPassword!999", "full_name": "Prod User", "consent_accepted": True},
+        )
+        assert reg_p.status_code == 201
+        assert reg_p.json()["verification_token_preview"] is None
+
+        rst_p = client.post("/api/auth/password-reset/request", json={"email": "prod_check@example.com"})
+        assert rst_p.status_code == 200
+        assert "reset_token_preview" not in rst_p.json()
+    finally:
+        settings.APP_ENV = orig_env
+
+    # 2. SSRF protection blocks metadata, loopback, and plain HTTP external endpoints
+    for bad_url in (
+        "http://169.254.169.254/latest/meta-data/",
+        "https://127.0.0.1:8000/internal",
+        "https://localhost/admin",
+        "http://example.com/api",
+        "file:///etc/passwd",
+    ):
+        ssrf_res = client.put(
+            "/api/providers",
+            headers=ha,
+            json={"provider_key": "numverify", "endpoint_url": bad_url, "is_enabled": True},
+        )
+        assert ssrf_res.status_code == 400, f"Expected 400 for {bad_url}, got {ssrf_res.status_code}"
+
+    # 3. SPA path traversal must never serve files outside frontend/dist
+    trav = client.get("/..%2Fbackend%2Fapp%2Fcore%2Fconfig.py")
+    assert trav.status_code in (404, 200)
+    assert "SECRET_KEY" not in trav.text
+
+    # 4. Invalid module name rejected with 422
+    bad_mod = client.post(
+        "/api/investigations",
+        headers=ha,
+        json={"category": "multi", "identifier": "test", "modules": ["nonexistent_mod"], "authorization_confirmed": True},
+    )
+    assert bad_mod.status_code == 422
+
+    # 5. Multi-source investigation pre-classifies single identifier immediately
+    multi_inv = client.post(
+        "/api/investigations",
+        headers=ha,
+        json={"category": "multi", "identifier": "8.8.8.8", "authorization_confirmed": True},
+    )
+    assert multi_inv.status_code == 201
+    assert multi_inv.json()["modules_executed"] == ["ip"]
+
+    # 6. Cross-user linked_investigation_ids rejected with 400
+    inv_a_id = multi_inv.json()["id"]
+    bad_link = client.post(
+        "/api/cases",
+        headers=hb,
+        json={
+            "investigator_name": "Officer Beta",
+            "purpose": "Test ownership",
+            "linked_investigation_ids": [inv_a_id],
+        },
+    )
+    assert bad_link.status_code == 400
+
+    # 7. Upload > 10 MB rejected with 413 in both Police Cases & CEIR
+    oversized = b"x" * (10 * 1024 * 1024 + 1)
+    case_ok = client.post("/api/cases", headers=ha, json={"investigator_name": "Officer A", "purpose": "Size test"})
+    assert case_ok.status_code == 201
+    cid = case_ok.json()["id"]
+    ev_413 = client.post(
+        f"/api/cases/{cid}/evidence",
+        headers=ha,
+        data={"title": "Too Big", "source_attribution": "Test"},
+        files={"file": ("big.bin", oversized, "application/octet-stream")},
+    )
+    assert ev_413.status_code == 413
+
+    ceir_ok = client.post("/api/ceir/cases", headers=ha, json={"imei_1": "353915101234567"})
+    assert ceir_ok.status_code == 201
+    ceir_id = ceir_ok.json()["id"]
+    ceir_413 = client.post(
+        f"/api/ceir/cases/{ceir_id}/evidence",
+        headers=ha,
+        data={"title": "Too Big", "source": "Test"},
+        files={"file": ("big.bin", oversized, "application/octet-stream")},
+    )
+    assert ceir_413.status_code == 413
+
+    # 8. Missing on-disk PDF file is automatically regenerated on download
+    inv_det = client.get(f"/api/investigations/{inv_a_id}", headers=ha).json()
+    if inv_det.get("reports"):
+        rep = inv_det["reports"][0]
+        from app.models import ReportFile
+        db = SessionLocal()
+        try:
+            rf = db.query(ReportFile).filter(ReportFile.id == rep["id"]).first()
+            if rf:
+                Path(rf.file_path).unlink(missing_ok=True)
+        finally:
+            db.close()
+        dl_regen = client.get(f"/api/reports/{rep['id']}/download", headers=ha)
+        assert dl_regen.status_code == 200
+        assert dl_regen.content[:4] == b"%PDF"

@@ -17,11 +17,11 @@ export const LoginPage: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      const res = await apiRequest<{ access_token: string; user: User }>('/auth/login', {
+      const res = await apiRequest<{ access_token: string; csrf_token?: string; user: User }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
-      setSession(res.access_token, res.user);
+      setSession(res.access_token, res.user, res.csrf_token);
       navigate('/dashboard');
     } catch (err: any) {
       setError(err.message);
@@ -102,11 +102,11 @@ export const RegisterPage: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      const res = await apiRequest<{ access_token: string; user: User }>('/auth/register', {
+      const res = await apiRequest<{ access_token: string; csrf_token?: string; user: User }>('/auth/register', {
         method: 'POST',
         body: JSON.stringify(form),
       });
-      setSession(res.access_token, res.user);
+      setSession(res.access_token, res.user, res.csrf_token);
       navigate('/dashboard');
     } catch (err: any) {
       setError(err.message);

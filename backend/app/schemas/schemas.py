@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+ALLOWED_MODULES = {"phone", "imei", "email", "domain", "ip", "social", "vehicle", "upi"}
 
 
 class RegisterRequest(BaseModel):
@@ -71,6 +73,16 @@ class InvestigationCreateRequest(BaseModel):
     modules: Optional[List[str]] = None
     ifsc_code: Optional[str] = Field(default=None, max_length=20)
     secondary_identifiers: Optional[Dict[str, str]] = None
+
+    @field_validator("modules")
+    @classmethod
+    def validate_modules(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is None:
+            return v
+        invalid = [m for m in v if m not in ALLOWED_MODULES]
+        if invalid:
+            raise ValueError(f"Unsupported module(s): {', '.join(invalid)}")
+        return v
 
 
 class ProviderConfigUpsert(BaseModel):

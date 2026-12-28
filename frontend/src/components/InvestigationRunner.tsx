@@ -50,6 +50,10 @@ export interface InvestigationDetail {
   reports: any[];
 }
 
+const TERMINAL_STATUSES = new Set(['completed', 'failed', 'no_results', 'unavailable']);
+
+const isTerminalStatus = (st?: string | null) => Boolean(st && TERMINAL_STATUSES.has(st));
+
 export const InvestigationResultsView: React.FC<{
   investigationId: string;
   onComplete?: (detail: InvestigationDetail) => void;
@@ -67,7 +71,7 @@ export const InvestigationResultsView: React.FC<{
       setLiveStage(data.current_stage);
       setLiveLabel(data.stage_label);
       setLiveModules(data.module_statuses || {});
-      if (data.status === 'completed' || data.status === 'failed') {
+      if (isTerminalStatus(data.status)) {
         onComplete?.(data);
       }
       return data.status;
@@ -83,7 +87,7 @@ export const InvestigationResultsView: React.FC<{
 
     const start = async () => {
       const initialStatus = await fetchDetail();
-      if (initialStatus === 'completed' || initialStatus === 'failed') return;
+      if (isTerminalStatus(initialStatus)) return;
 
       const token = getStoredToken();
       const url = `/api/investigations/${investigationId}/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`;
@@ -94,7 +98,7 @@ export const InvestigationResultsView: React.FC<{
           if (msg.current_stage !== undefined) setLiveStage(msg.current_stage);
           if (msg.stage_label) setLiveLabel(msg.stage_label);
           if (msg.module_statuses) setLiveModules(msg.module_statuses);
-          if (msg.status === 'completed' || msg.status === 'failed') {
+          if (isTerminalStatus(msg.status)) {
             es?.close();
             await fetchDetail();
           }
@@ -106,7 +110,7 @@ export const InvestigationResultsView: React.FC<{
         es?.close();
         pollTimer = window.setInterval(async () => {
           const st = await fetchDetail();
-          if (st === 'completed' || st === 'failed') {
+          if (isTerminalStatus(st)) {
             if (pollTimer) clearInterval(pollTimer);
           }
         }, 1200);
@@ -128,7 +132,7 @@ export const InvestigationResultsView: React.FC<{
     );
   }
 
-  const isRunning = !detail || (detail.status !== 'completed' && detail.status !== 'failed');
+  const isRunning = !detail || !isTerminalStatus(detail.status);
 
   return (
     <div className="space-y-6">
@@ -170,7 +174,7 @@ export const InvestigationResultsView: React.FC<{
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4">
           {STAGE_LABELS.map((lbl, idx) => {
             const stageNum = idx + 1;
-            const done = liveStage > stageNum || detail?.status === 'completed';
+            const done = liveStage > stageNum || isTerminalStatus(detail?.status);
             const active = liveStage === stageNum && isRunning;
             return (
               <div
@@ -201,7 +205,7 @@ export const InvestigationResultsView: React.FC<{
         </div>
       </div>
 
-      {detail && detail.status === 'completed' && (
+      {detail && isTerminalStatus(detail.status) && (
         <>
           {/* Summary KPI Row */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">

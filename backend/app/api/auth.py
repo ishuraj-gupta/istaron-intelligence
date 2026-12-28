@@ -16,7 +16,9 @@ from app.core.security import (
     needs_rehash,
     verify_password,
 )
-from app.models import User
+from pathlib import Path
+
+from app.models import CaseEvidence, PoliceCase, ReportFile, User
 from app.schemas import (
     AuthResponse,
     EmailVerifyRequest,
@@ -66,11 +68,13 @@ def register(payload: RegisterRequest, request: Request, response: Response, db:
         max_age=7200,
     )
     log_audit(db, "USER_REGISTER", "user", user_id=user.id, resource_id=user.id, request=request)
+    settings = get_settings()
+    is_prod = settings.APP_ENV.lower() == "production"
     return AuthResponse(
         access_token=token,
         csrf_token=csrf,
         user=UserResponse.model_validate(user),
-        verification_token_preview=verif_token,
+        verification_token_preview=None if is_prod else verif_token,
     )
 
 
@@ -131,6 +135,8 @@ def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(
     user.reset_token = token
     user.reset_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
     db.commit()
+    if get_settings().APP_ENV.lower() == "production":
+        return {"message": "If an account exists, a reset link or token has been issued."}
     return {
         "message": "Password reset token generated.",
         "reset_token_preview": token,
@@ -185,6 +191,15 @@ def delete_account(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Clean up on-disk PDF reports and uploaded case evidence files before deleting user
+    for rf in db.query(ReportFile).filter(ReportFile.user_id == user.id).all():
+        Path(rf.file_path).unlink(missing_ok=True)
+    case_ids = [c.id for c in db.query(PoliceCase).filter(PoliceCase.user_id == user.id).all()]
+    if case_ids:
+        for ev in db.query(CaseEvidence).filter(CaseEvidence.case_id.in_(case_ids)).all():
+            if ev.file_path:
+                Path(ev.file_path).unlink(missing_ok=True)
+
     log_audit(db, "USER_ACCOUNT_DELETE", "user", user_id=user.id, resource_id=user.id, request=request)
     db.delete(user)
     db.commit()

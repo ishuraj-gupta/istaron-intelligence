@@ -32,10 +32,13 @@ from app.models import (
 )
 from app.schemas import InvestigationCreateRequest
 from app.services.audit import log_audit
-from app.services.orchestrator import CATEGORY_MODULES, STAGES, execute_investigation
+from app.services.orchestrator import CATEGORY_MODULES, STAGES, classify_identifier, execute_investigation
 from app.services.pdf_generator import generate_seven_page_pdf
 
 router = APIRouter(prefix="/api/investigations", tags=["Investigations"])
+
+
+TERMINAL_STATUSES = ("completed", "failed", "no_results", "unavailable")
 
 
 def _generate_report_code() -> str:
@@ -102,7 +105,15 @@ async def create_investigation(
     if not payload.authorization_confirmed:
         raise HTTPException(status_code=400, detail="Authorization confirmation is required before launching an investigation.")
 
-    modules = payload.modules or CATEGORY_MODULES.get(payload.category, [payload.category])
+    if payload.modules:
+        modules = payload.modules
+    elif payload.category == "multi":
+        if payload.secondary_identifiers and any(v and v.strip() for v in payload.secondary_identifiers.values()):
+            modules = [k for k, v in payload.secondary_identifiers.items() if v and v.strip()]
+        else:
+            modules = classify_identifier(payload.identifier)
+    else:
+        modules = CATEGORY_MODULES.get(payload.category, [payload.category])
     now = datetime.now(timezone.utc)
     inv = Investigation(
         report_code=_generate_report_code(),
@@ -417,7 +428,7 @@ async def stream_investigation_progress(
                     "confidence_label": inv.confidence_label,
                 }
                 yield f"data: {json.dumps(payload)}\n\n"
-                if inv.status in ("completed", "failed"):
+                if inv.status in TERMINAL_STATUSES:
                     return
             finally:
                 db.close()

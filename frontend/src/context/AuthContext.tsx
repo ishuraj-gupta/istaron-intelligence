@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { apiRequest, getStoredToken, setStoredToken } from '../lib/api';
+import { apiRequest, getStoredToken, setStoredCsrfToken, setStoredToken } from '../lib/api';
 
 export interface User {
   id: string;
@@ -16,7 +16,7 @@ export interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  setSession: (token: string, user: User) => void;
+  setSession: (token: string, user: User, csrfToken?: string) => void;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -39,6 +39,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(u);
     } catch {
       setStoredToken(null);
+      setStoredCsrfToken(null);
       setUser(null);
     } finally {
       setLoading(false);
@@ -49,8 +50,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshUser();
   }, []);
 
-  const setSession = (token: string, u: User) => {
+  const setSession = (token: string, u: User, csrfToken?: string) => {
     setStoredToken(token);
+    if (csrfToken) setStoredCsrfToken(csrfToken);
     setUser(u);
   };
 
@@ -61,6 +63,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // ignore
     }
     setStoredToken(null);
+    setStoredCsrfToken(null);
     setUser(null);
   };
 

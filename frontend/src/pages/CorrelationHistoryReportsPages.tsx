@@ -10,22 +10,31 @@ export const CorrelationPage: React.FC = () => {
   const [investigations, setInvestigations] = useState<any[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
   const [detail, setDetail] = useState<any>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    apiRequest<any[]>('/investigations').then((list) => {
-      setInvestigations(list);
-      if (list.length > 0) setSelectedId(list[0].id);
-    });
+    apiRequest<any[]>('/investigations')
+      .then((list) => {
+        setInvestigations(list);
+        if (list.length > 0) setSelectedId(list[0].id);
+      })
+      .catch((e) => setError(e.message));
   }, []);
 
   useEffect(() => {
     if (!selectedId) return;
-    apiRequest<any>(`/investigations/${selectedId}`).then(setDetail);
+    apiRequest<any>(`/investigations/${selectedId}`)
+      .then((d) => {
+        setError('');
+        setDetail(d);
+      })
+      .catch((e) => setError(e.message));
   }, [selectedId]);
 
   return (
     <Layout title="Intelligence Correlation Engine">
       <div className="space-y-6">
+        {error && <div className="rounded border border-[#FF5252]/40 bg-[#FF5252]/10 p-3 text-xs text-[#FF5252]">{error}</div>}
         <div className="rounded-xl border border-[#1E3A5F] bg-[#11243B] p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Network className="h-5 w-5 text-[#00E5FF]" />
@@ -184,9 +193,13 @@ export const HistoryPage: React.FC = () => {
 
 export const ReportsPage: React.FC = () => {
   const [reports, setReports] = useState<any[]>([]);
+  const [error, setError] = useState('');
+  const [regenId, setRegenId] = useState<string | null>(null);
 
   const load = () => {
-    apiRequest<any[]>('/reports').then(setReports).catch(() => {});
+    apiRequest<any[]>('/reports')
+      .then(setReports)
+      .catch((e) => setError(e.message));
   };
 
   useEffect(() => {
@@ -194,13 +207,22 @@ export const ReportsPage: React.FC = () => {
   }, []);
 
   const regenerate = async (investigationId: string) => {
-    await apiRequest(`/investigations/${investigationId}/report`, { method: 'POST' });
-    load();
+    setError('');
+    setRegenId(investigationId);
+    try {
+      await apiRequest(`/investigations/${investigationId}/report`, { method: 'POST' });
+      load();
+    } catch (e: any) {
+      setError(e.message || 'Failed to regenerate PDF report.');
+    } finally {
+      setRegenId(null);
+    }
   };
 
   return (
     <Layout title="PDF Report Center">
       <div className="rounded-xl border border-[#1E3A5F] bg-[#11243B] p-5 space-y-4">
+        {error && <div className="rounded border border-[#FF5252]/40 bg-[#FF5252]/10 p-2.5 text-xs text-[#FF5252]">{error}</div>}
         <div className="flex items-center gap-2">
           <FileText className="h-5 w-5 text-[#00E5FF]" />
           <div>
@@ -232,9 +254,10 @@ export const ReportsPage: React.FC = () => {
                   <td className="py-2.5 text-right space-x-2">
                     <button
                       onClick={() => regenerate(r.investigation_id)}
-                      className="inline-flex items-center gap-1 rounded border border-[#1E3A5F] px-2 py-1 text-[11px] text-[#A8B7CA] hover:text-white"
+                      disabled={regenId === r.investigation_id}
+                      className="inline-flex items-center gap-1 rounded border border-[#1E3A5F] px-2 py-1 text-[11px] text-[#A8B7CA] hover:text-white disabled:opacity-50"
                     >
-                      <RefreshCw className="h-3 w-3" /> Regenerate
+                      <RefreshCw className={`h-3 w-3 ${regenId === r.investigation_id ? 'animate-spin' : ''}`} /> Regenerate
                     </button>
                     <a
                       href={getReportDownloadUrl(r.id)}

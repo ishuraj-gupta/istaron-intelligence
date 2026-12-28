@@ -9,16 +9,20 @@ export const ProvidersPage: React.FC = () => {
   const [providers, setProviders] = useState<any[]>([]);
   const [editing, setEditing] = useState<Record<string, { api_key: string; endpoint_url: string; is_enabled: boolean }>>({});
   const [testMsgs, setTestMsgs] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState('');
 
   const load = () => {
-    apiRequest<any[]>('/providers').then((list) => {
-      setProviders(list);
-      const init: Record<string, any> = {};
-      list.forEach((p) => {
-        init[p.provider_key] = { api_key: '', endpoint_url: p.endpoint_url, is_enabled: p.is_enabled };
-      });
-      setEditing(init);
-    });
+    apiRequest<any[]>('/providers')
+      .then((list) => {
+        setLoadError('');
+        setProviders(list);
+        const init: Record<string, any> = {};
+        list.forEach((p) => {
+          init[p.provider_key] = { api_key: '', endpoint_url: p.endpoint_url, is_enabled: p.is_enabled };
+        });
+        setEditing(init);
+      })
+      .catch((e) => setLoadError(e.message || 'Failed to load provider configurations.'));
   };
 
   useEffect(() => {
@@ -58,6 +62,11 @@ export const ProvidersPage: React.FC = () => {
   return (
     <Layout title="API Provider Integrations">
       <div className="space-y-4">
+        {loadError && (
+          <div className="rounded-lg border border-[#FF5252]/40 bg-[#FF5252]/10 p-3 text-xs text-[#FF5252]">
+            {loadError}
+          </div>
+        )}
         <div className="rounded-xl border border-[#1E3A5F] bg-[#11243B] p-4 flex items-center gap-3 text-xs text-[#A8B7CA]">
           <Plug className="h-5 w-5 text-[#00E5FF] shrink-0" />
           <span>

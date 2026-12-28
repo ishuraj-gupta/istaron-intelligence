@@ -12,17 +12,34 @@ export function setStoredToken(token: string | null) {
   }
 }
 
+export function getStoredCsrfToken(): string | null {
+  return localStorage.getItem('istaron_csrf_token');
+}
+
+export function setStoredCsrfToken(token: string | null) {
+  if (token) {
+    localStorage.setItem('istaron_csrf_token', token);
+  } else {
+    localStorage.removeItem('istaron_csrf_token');
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
   const token = getStoredToken();
+  const csrf = getStoredCsrfToken();
+  const method = (options.method || 'GET').toUpperCase();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+  }
+  if (csrf && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    headers['X-CSRF-Token'] = csrf;
   }
   const resp = await fetch(`${API_BASE}${path}`, {
     ...options,

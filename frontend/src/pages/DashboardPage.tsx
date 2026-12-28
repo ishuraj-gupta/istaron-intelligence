@@ -16,16 +16,22 @@ interface DashboardStats {
 
 export const DashboardPage: React.FC = () => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     apiRequest<DashboardStats>('/investigations/dashboard/stats')
       .then(setStats)
-      .catch(() => {});
+      .catch((e) => setError(e.message || 'Failed to load dashboard statistics.'));
   }, []);
 
   return (
     <Layout title="Intelligence Command Dashboard">
       <div className="space-y-6">
+        {error && (
+          <div className="rounded-xl border border-[#FF5252]/40 bg-[#FF5252]/10 p-3 text-xs text-[#FF5252]">
+            {error}
+          </div>
+        )}
         {/* KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-xl border border-[#1E3A5F] bg-[#11243B] p-5">

@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional
 from fastapi import Request
 from sqlalchemy.orm import Session
 
+from app.core.security import get_client_ip
 from app.models import AuditLog
 
 
@@ -17,7 +18,7 @@ def log_audit(
     request: Optional[Request] = None,
     details: Optional[Dict[str, Any]] = None,
 ) -> AuditLog:
-    ip_addr = request.client.host if (request and request.client) else None
+    ip_addr = get_client_ip(request) if request else None
     ua = request.headers.get("user-agent", "")[:255] if request else None
     entry = AuditLog(
         user_id=user_id,

@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models import ReportFile, User
 from app.services.audit import log_audit
+from app.services.pdf_generator import generate_seven_page_pdf
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
@@ -45,7 +46,11 @@ def download_report(
         raise HTTPException(status_code=404, detail="Report not found or access denied.")
     path = Path(rf.file_path)
     if not path.exists():
-        raise HTTPException(status_code=404, detail="Report file missing from storage.")
+        # Auto-regenerate PDF from persisted database records (e.g. after ephemeral container restart)
+        rf = generate_seven_page_pdf(db, rf.investigation_id)
+        path = Path(rf.file_path)
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Report file missing from storage.")
 
     log_audit(db, "REPORT_DOWNLOAD", "report", user_id=user.id, resource_id=rf.id, request=request)
     return FileResponse(

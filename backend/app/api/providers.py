@@ -13,6 +13,7 @@ from app.services.providers import (
     ensure_user_providers,
     serialize_provider,
     test_provider_connection,
+    validate_provider_endpoint_url,
 )
 
 router = APIRouter(prefix="/api/providers", tags=["Provider Integrations"])
@@ -76,7 +77,12 @@ def update_provider(
         raise HTTPException(status_code=404, detail="Provider configuration not found.")
 
     if payload.endpoint_url is not None and payload.endpoint_url.strip():
-        cfg.endpoint_url = payload.endpoint_url.strip()
+        candidate = payload.endpoint_url.strip()
+        try:
+            validate_provider_endpoint_url(candidate)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        cfg.endpoint_url = candidate
     if payload.api_key is not None:
         cleaned_key = payload.api_key.strip()
         cfg.encrypted_api_key = encrypt_secret(cleaned_key) if cleaned_key else None

@@ -37,11 +37,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+_cors_origins = settings.cors_origins_list
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=("*" not in _cors_origins),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -94,11 +95,16 @@ if _FRONTEND_DIST.is_dir():
     if _assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=str(_assets_dir)), name="assets")
 
+    _dist_root = _FRONTEND_DIST.resolve()
+
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="API endpoint not found")
-        target = _FRONTEND_DIST / full_path
-        if full_path and target.is_file():
-            return FileResponse(str(target))
-        return FileResponse(str(_FRONTEND_DIST / "index.html"))
+        if full_path:
+            target = (_dist_root / full_path).resolve()
+            if not target.is_relative_to(_dist_root):
+                raise HTTPException(status_code=404, detail="Not found")
+            if target.is_file():
+                return FileResponse(str(target))
+        return FileResponse(str(_dist_root / "index.html"))

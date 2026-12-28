@@ -56,6 +56,12 @@ class User(Base):
     audit_logs: Mapped[List["AuditLog"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    ceir_cases: Mapped[List["CEIRCase"]] = relationship(
+        cascade="all, delete-orphan"
+    )
+    police_cases: Mapped[List["PoliceCase"]] = relationship(
+        cascade="all, delete-orphan"
+    )
 
 
 class Investigation(Base):

@@ -17,6 +17,8 @@ from app.modules.imei_intel import luhn_validate
 from app.services.audit import log_audit
 from app.services.pdf_generator import generate_ceir_case_pdf
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
 router = APIRouter(prefix="/api/ceir", tags=["Official Indian CEIR Workflow"])
 
 
@@ -195,6 +197,8 @@ async def add_ceir_evidence(
 
     if file is not None:
         raw = await file.read()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 10 MB limit.")
         digest = hashlib.sha256(raw).hexdigest()
         filename = file.filename or "evidence_attachment"
         size_bytes = len(raw)

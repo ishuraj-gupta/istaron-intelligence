@@ -14,9 +14,11 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import get_current_user
-from app.models import CaseEvidence, CaseNote, PoliceCase, User
+from app.models import CaseEvidence, CaseNote, Investigation, PoliceCase, User
 from app.services.audit import log_audit
 from app.services.pdf_generator import generate_police_case_pdf
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
 router = APIRouter(prefix="/api/cases", tags=["Police Case Management"])
 
@@ -90,6 +92,21 @@ def create_case(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if payload.linked_investigation_ids:
+        owned_count = (
+            db.query(Investigation)
+            .filter(
+                Investigation.user_id == user.id,
+                Investigation.id.in_(payload.linked_investigation_ids),
+            )
+            .count()
+        )
+        if owned_count != len(set(payload.linked_investigation_ids)):
+            raise HTTPException(
+                status_code=400,
+                detail="One or more linked investigation IDs are invalid or not owned by your account.",
+            )
+
     c = PoliceCase(
         user_id=user.id,
         case_reference=f"CASE-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}",
@@ -187,6 +204,8 @@ async def add_evidence(
 
     if file is not None:
         raw = await file.read()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 10 MB limit.")
         sha256 = hashlib.sha256(raw).hexdigest()
         safe_name = f"{secrets.token_hex(4)}_{Path(file.filename or 'evidence.bin').name}"
         target = ev_dir / safe_name

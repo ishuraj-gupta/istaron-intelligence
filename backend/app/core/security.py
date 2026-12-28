@@ -170,12 +170,25 @@ class InMemoryRateLimiter:
 rate_limiter = InMemoryRateLimiter()
 
 
+def get_client_ip(request: Request) -> str:
+    xff = request.headers.get("X-Forwarded-For")
+    if xff:
+        first = xff.split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else "unknown"
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         settings = get_settings()
         request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         request.state.request_id = request_id
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = get_client_ip(request)
+
+        # Skip API rate limiting for built frontend static assets
+        if request.url.path.startswith("/assets/"):
+            return await call_next(request)
 
         # Stricter rate limit for auth endpoints
         if request.url.path.startswith("/api/auth/") and request.method == "POST":
