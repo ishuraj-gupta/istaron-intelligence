@@ -19,7 +19,7 @@ if db_url.startswith("postgres://"):
     db_url = "postgresql+psycopg://" + db_url[len("postgres://"):]
 elif db_url.startswith("postgresql://") and "+psycopg" not in db_url:
     db_url = "postgresql+psycopg://" + db_url[len("postgresql://"):]
-config.set_main_option("sqlalchemy.url", db_url)
+config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 

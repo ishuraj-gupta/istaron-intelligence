@@ -14,9 +14,8 @@ services:
         generateValue: true
       - key: API_KEY_ENCRYPTION_KEY
         value: ""
-      # Defaults to local SQLite so Render's 1-free-Postgres limit doesn't block deploy.
-      # Replace with any PostgreSQL connection string (e.g. Neon/Supabase/Render DB) in Environment settings for persistent cloud DB.
+      # Managed externally (e.g. Neon/Supabase/Render Postgres) so Blueprint syncs preserve your connection string.
       - key: DATABASE_URL
-        value: sqlite:///./storage/istaron.db
+        sync: false
       - key: CORS_ORIGINS
         value: "*"
